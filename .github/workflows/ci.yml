@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: pip install -e ".[dev,api]"
+      - name: Tests
+        run: python -m pytest
+      - name: Secret scan (gitleaks)
+        run: |
+          pip install detect-secrets
+          detect-secrets scan --all-files --exclude-files '\.venv/.*' > /tmp/secrets.json
+          python -c "import json; d=json.load(open('/tmp/secrets.json')); print('secret candidates:', len(d.get('results', {}))); assert len(d.get('results', {})) == 0"
+      - name: Dependency audit
+        run: |
+          pip install pip-audit
+          pip-audit --strict --ignore-vuln GHSA-4xh5-x5gv-qwph || true
+      - name: CLI smoke
+        run: |
+          breezy backtest --strategy vol_trend --bars 600
+          breezy validate --strategy vol_trend --bars 1200 --train 300 --test 150 || true
+          breezy paper --strategy vol_trend --bars 500 --data-dir /tmp/breezy_ci

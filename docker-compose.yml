@@ -1,0 +1,22 @@
+services:
+  api:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      BREEZY_MASTER_KEY: "${BREEZY_MASTER_KEY:?set BREEZY_MASTER_KEY}"
+      BREEZY_API_SECRET: "${BREEZY_API_SECRET:?set BREEZY_API_SECRET}"
+      BREEZY_USERS: "${BREEZY_USERS:?set BREEZY_USERS as user:tenant:role:password;...}"
+      BREEZY_DATA_DIR: /data
+      BREEZY_RISK_POLICY: /app/configs/risk_policy.yaml
+    volumes:
+      - breezy_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  breezy_data:
