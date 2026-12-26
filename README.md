@@ -16,14 +16,54 @@ This repository implements the engineering core described in the two source blue
 - **Overfitting controls**: walk-forward with purge gaps, parameter sensitivity, doubled-cost stress, trial registry, Probabilistic Sharpe Ratio, Deflated Sharpe Ratio, Probability of Backtest Overfitting (CSCV), and a promotion gate that defaults to `REJECT`.
 - **Strategies**: buy-and-hold benchmark, volatility-targeted trend, mean reversion, and Avellaneda–Stoikov market making.
 - **Security**: AES-256-GCM envelope encryption per tenant, API-key permission validator that rejects withdrawal/transfer rights, tamper-evident hash-chained audit log with Merkle proofs, secret redaction in logs, RBAC, rate limiting, tenant isolation.
-- **Control-plane API** (FastAPI) for connections, risk policy, kill switch, audit, and simulated backtests.
+- **Control-plane API** (FastAPI) for connections, risk policy, kill switch, audit, and backtests.
+- **Dashboard** at `/`: sign in, run a backtest on real or simulated data, see the equity curve and metrics, view risk limits, use the kill switch, and read the audit trail.
+- **Real market data**: free public candles from OKX, Kraken, Coinbase, or Binance via ccxt, with no API key. You can also save them as CSV for repeatable backtests.
+- **Live adapter check**: `breezy verify-adapter` tests the ccxt adapter against a real venue (public checks) and can run a safe testnet order cycle when testnet keys are given.
 - **No custody, no leverage, spot-first** by default. Live trading is off unless explicitly enabled and confirmed.
 
-## Quick start
+## Run locally (easiest way)
+
+This starts the dashboard and API on your own computer. It works on macOS and
+Linux with bash, and on Windows with PowerShell.
+
+macOS / Linux:
+
+```bash
+bash scripts/run_local.sh
+```
+
+Windows (PowerShell):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run_local.ps1
+```
+
+The script does these steps on the first run only:
+
+1. Creates a Python environment and installs what it needs.
+2. Generates fresh login secrets and a random admin password in `.env.local`
+   (this file is not shared or committed).
+3. Prints the dashboard address, username, and password.
+
+Open the dashboard address in your browser (default: `http://127.0.0.1:8000/`).
+Sign in with the printed credentials. The dashboard lets you:
+
+- run a backtest on real market data (public exchange candles) or simulated data;
+- see the equity curve and key numbers;
+- check the risk limits and turn the kill switch on or off;
+- read the audit trail.
+
+To use a different port: `PORT=8080 bash scripts/run_local.sh` (Windows:
+`$env:PORT=8080` before running the PowerShell script). To stop the server,
+press `Ctrl+C`. To change the password, delete `.env.local` and run the script
+again.
+
+## Quick start (manual)
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -e ".[dev,api]"
+.venv/bin/pip install -e ".[dev,api,live]"
 ```
 
 Run the tests:
@@ -50,13 +90,54 @@ Run the paper-trading engine:
 .venv/bin/breezy paper --strategy vol_trend --bars 800
 ```
 
-Use your own OHLCV data (`ts,symbol,open,high,low,close,volume`, ISO timestamps, UTC):
+Use real market data (free public candles, no API key):
 
 ```bash
-.venv/bin/breezy backtest --strategy mean_reversion --csv data/BTCUSDT_1h.csv --symbol BTC/USDT --interval 1h
+.venv/bin/breezy fetch-data --venue okx --symbol BTC/USDT --interval 1h --bars 2500
+.venv/bin/breezy backtest --strategy vol_trend --csv data/market/okx_BTCUSDT_1h.csv --symbol BTC/USDT --interval 1h
 ```
 
-Start the control plane:
+Or run a backtest directly on live public data without saving it:
+
+```bash
+.venv/bin/breezy backtest --strategy vol_trend --source live --market-venue okx --bars 1000
+.venv/bin/breezy validate --strategy vol_trend --source live --bars 2400
+```
+
+Notes on real data:
+
+- Venues: `okx`, `kraken`, `coinbase`, `binance`. Some venues are blocked in some
+  countries (Binance returned HTTP 451 from the build location). If one venue
+  fails, try another.
+- Symbols use `BASE/QUOTE` form, for example `BTC/USDT` or `ETH/USDT`. Coinbase
+  lists `BTC/USD` instead of `BTC/USDT`.
+- `--source live` prints the data source, time range, and a data hash. Saved CSV
+  files in `data/` make a backtest repeatable.
+- Use your own OHLCV CSV (`ts,symbol,open,high,low,close,volume`, ISO timestamps, UTC)
+  with `--csv path.csv --symbol BTC/USDT --interval 1h`.
+
+Check the live adapter:
+
+```bash
+.venv/bin/breezy verify-adapter --venue okx --symbol BTC/USDT
+```
+
+This checks ccxt, the venue connection, and the public price with no keys. To
+run the full testnet order cycle (submit, query, cancel), set testnet keys and
+add `--sandbox`:
+
+```bash
+export BREEZY_TESTNET_API_KEY="..."
+export BREEZY_TESTNET_API_SECRET="..."
+.venv/bin/breezy verify-adapter --venue okx --sandbox
+```
+
+The command refuses to place orders on a live venue unless you pass
+`--allow-mainnet-orders`. See [docs/RESULTS.md](docs/RESULTS.md) for the latest
+verification result: public checks pass; the order cycle is not yet verified
+with real testnet keys.
+
+Start the control plane and dashboard manually:
 
 ```bash
 export BREEZY_MASTER_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
@@ -65,7 +146,9 @@ export BREEZY_USERS="admin:tenant-demo:admin:change-me-now-123"
 .venv/bin/breezy serve --port 8000
 ```
 
-Then `POST /api/v1/auth/login` with `{"username": "admin", "password": "change-me-now-123"}` and use the bearer token. API docs are at `http://127.0.0.1:8000/docs`.
+Then open `http://127.0.0.1:8000/` for the dashboard, or
+`http://127.0.0.1:8000/docs` for API docs. Log in with the username and password
+from `BREEZY_USERS`.
 
 ## Project layout
 
@@ -76,7 +159,8 @@ src/breezy_bot/
   config.py                   Typed risk policy and settings
   events.py                   In-process event bus + hash-chained event log
   marketdata.py               Candles, quality checks, loaders, synthetic data, indicators
-  connectors/                 Exchange interface, paper simulator, resilience, key validator, ccxt adapter
+  marketdata_live.py          Real public candles from exchanges via ccxt (no API keys)
+  connectors/                 Exchange interface, paper simulator, resilience, key validator, ccxt adapter, verify
   strategy/                   Strategy base and the four built-in strategies
   risk/                       Fail-closed pre-trade engine, kill switch, circuit breakers
   oms/                        Order manager and reconciler
@@ -85,9 +169,10 @@ src/breezy_bot/
   security/                   Encryption, audit trail, redaction, RBAC
   observability.py            Prometheus text metrics, JSON logs
   runtime.py                  Paper-trading engine (shared risk/OMS path)
-  api/                        FastAPI control plane, auth, tenant-scoped service
-  cli.py                      backtest / validate / paper / serve
-tests/                        127 tests (unit, property-style, integration, API)
+  api/                        FastAPI control plane, auth, tenant-scoped service, dashboard page
+  cli.py                      backtest / validate / paper / fetch-data / verify-adapter / serve
+scripts/                      run_local.sh and run_local.ps1 for local start
+tests/                        Unit, property-style, integration, API, and market-data tests
 docs/                         Architecture, research, security, validation, runbook, roadmap
 ```
 
@@ -99,9 +184,11 @@ docs/                         Architecture, research, security, validation, runb
 | Backtester, metrics, DSR/PSR/PBO, walk-forward, promotion gate | Implemented and tested |
 | Paper trading runtime | Implemented; demo run over synthetic data passes reconciliation and audit checks |
 | Control-plane API | Implemented and tested (auth, tenant isolation, RBAC, rate limits) |
-| Live exchange trading | **Not enabled.** `CcxtConnector` is scaffolding only; it has not been verified against any venue or testnet |
-| Strategies | Simple, deterministic baselines. The promotion gate rejects them on synthetic data; this is expected and correct |
-| Multi-tenant billing, dashboards, institutional HFT stack | Not built. See [docs/ROADMAP.md](docs/ROADMAP.md) |
+| Dashboard | Implemented at `/`; checked in a browser with a live-data backtest, risk limits, and audit trail. Kill-switch actions are tested at the API level |
+| Real market data | Implemented via ccxt public endpoints (OKX, Kraken, Coinbase, Binance). Verified with 2500 OKX BTC/USDT 1h candles; quality check passed |
+| Live exchange trading | **Not enabled.** Public adapter checks pass on OKX and Kraken. The testnet order cycle is not yet verified (needs testnet keys). Live trading stays off |
+| Strategies | Simple, deterministic baselines. On real OKX data the promotion gate rejects `vol_trend`; see [docs/RESULTS.md](docs/RESULTS.md). This is expected and correct |
+| Multi-tenant billing, institutional HFT stack | Not built. See [docs/ROADMAP.md](docs/ROADMAP.md) |
 | Legal/regulatory | Not settled. A licence review is a gate before any paying user. See [docs/RESEARCH.md](docs/RESEARCH.md) |
 
 ## Documentation
@@ -110,6 +197,7 @@ docs/                         Architecture, research, security, validation, runb
 - [docs/RESEARCH.md](docs/RESEARCH.md): analysis of both PDFs, current top frameworks (2026), design decisions, gap analysis against the UVP innovation layer, legal gate for Kenya.
 - [docs/SECURITY.md](docs/SECURITY.md): STRIDE threat model, controls, OWASP API Top 10 mapping, key management.
 - [docs/VALIDATION.md](docs/VALIDATION.md): testing protocol, gate thresholds, how to promote a strategy, what is not proven.
+- [docs/RESULTS.md](docs/RESULTS.md): plain-language explanation of the real-data backtest, validation, paper trading, and adapter verification results.
 - [docs/RUNBOOK.md](docs/RUNBOOK.md): alerts, incident procedures, maintenance cadence.
 - [docs/ROADMAP.md](docs/ROADMAP.md): phased plan from paper to paid pilot, and how to approach the UVP innovations realistically.
 

@@ -24,7 +24,8 @@ from .backtest.validate import (
 from .config import RiskPolicy, load_risk_policy
 from .core import Strategy
 from .marketdata import (
-    check_candle_quality, load_candles_csv, synthetic_candles,
+    check_candle_quality, candles_to_csv, data_fingerprint, load_candles_csv,
+    synthetic_candles,
 )
 from .runtime import PaperTradingEngine
 from .strategy import STRATEGIES, make_strategy
@@ -78,14 +79,26 @@ def _print_metrics(title: str, m: dict[str, Any], keys: list[str]) -> None:
 def _load_data(args) -> list:
     if getattr(args, "csv", None):
         candles = load_candles_csv(args.csv, symbol=args.symbol)
+        source = args.csv
+    elif getattr(args, "source", "synthetic") == "live":
+        from .marketdata_live import fetch_ohlcv_candles
+        venue = getattr(args, "market_venue", "okx")
+        candles = fetch_ohlcv_candles(
+            symbol=args.symbol, timeframe=args.interval, bars=args.bars, venue=venue,
+        )
+        source = f"{venue} public data"
+        print(f"data: {len(candles)} {args.interval} candles for {args.symbol} "
+              f"from {venue} (public market data)", file=sys.stderr)
     else:
         candles = synthetic_candles(
             symbol=args.symbol, n=args.bars, seed=args.seed,
             interval=_interval(args.interval),
         )
+        source = "synthetic data"
     rep = check_candle_quality(candles)
     if not rep.ok:
         print(f"data quality warnings: {rep.issues[:5]}", file=sys.stderr)
+    _load_data.last_source = source  # type: ignore[attr-defined]
     return candles
 
 
@@ -115,8 +128,11 @@ def cmd_backtest(args) -> int:
             "win_rate", "profit_factor", "turnover", "exposure_avg_pct", "total_fees",
             "ending_equity"]
     print(DISCLAIMER)
+    source = getattr(_load_data, "last_source", "synthetic data")
+    print(f"\nData: {candles[0].symbol} {args.interval} from {candles[0].ts.isoformat()} "
+          f"to {candles[-1].ts.isoformat()} (hash {res.data_hash[:12]})")
     _print_metrics(f"Backtest: {args.strategy} on {candles[0].symbol} "
-                   f"({len(candles)} bars, {getattr(args, 'csv', None) or 'synthetic data'})",
+                   f"({len(candles)} bars, {source})",
                    res.metrics, keys)
     if res.rejected:
         print(f"\n  risk/cost rejections: {len(res.rejected)} (first: {res.rejected[0]})")
@@ -232,8 +248,60 @@ def cmd_paper(args) -> int:
     return 0
 
 
+def cmd_fetch_data(args) -> int:
+    from .marketdata_live import fetch_ohlcv_candles
+
+    try:
+        candles = fetch_ohlcv_candles(
+            symbol=args.symbol, timeframe=args.interval, bars=args.bars, venue=args.venue,
+        )
+    except Exception as exc:  # noqa: BLE001 - report network/venue failure plainly
+        print(f"fetch failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+    out = Path(args.out) if args.out else (
+        Path(args.data_dir) / "market" /
+        f"{args.venue}_{args.symbol.replace('/', '')}_{args.interval}.csv"
+    )
+    candles_to_csv(candles, out)
+    rep = check_candle_quality(candles)
+    print(f"venue:       {args.venue} (public market data, no API key)")
+    print(f"symbol:      {args.symbol} {args.interval}")
+    print(f"candles:     {len(candles)}")
+    print(f"first bar:   {candles[0].ts.isoformat()}  close={candles[0].close}")
+    print(f"last bar:    {candles[-1].ts.isoformat()}  close={candles[-1].close}")
+    print(f"data hash:   {data_fingerprint(candles)[:16]}")
+    print(f"quality:     {'OK' if rep.ok else str(len(rep.issues)) + ' issue(s): ' + '; '.join(rep.issues[:3])}")
+    print(f"saved:       {out}")
+    print(f"\nUse it with:\n  breezy backtest --csv {out} --symbol {args.symbol} --interval {args.interval}")
+    return 0
+
+
+def cmd_verify_adapter(args) -> int:
+    from .connectors.verify import verify_adapter
+
+    rep = verify_adapter(
+        venue=args.venue, symbol=args.symbol, sandbox=args.sandbox,
+        allow_mainnet_orders=args.allow_mainnet_orders,
+    )
+    print(f"Adapter verification: {rep.venue} ({'sandbox' if rep.sandbox else 'live public'}) {rep.symbol}")
+    print("-" * 60)
+    for c in rep.checks:
+        mark = "PASS" if c.passed else "FAIL"
+        print(f"  [{mark}] {c.name:16s} {c.detail}")
+    print()
+    if rep.ok and not rep.order_cycle_tested:
+        print("Result: PUBLIC CHECKS PASSED. Order lifecycle NOT verified "
+              "(no testnet keys). Live trading stays off.")
+    elif rep.ok:
+        print("Result: ALL CHECKS PASSED on testnet.")
+    else:
+        print("Result: VERIFICATION FAILED.")
+    return 0 if rep.ok else 2
+
+
 def cmd_serve(args) -> int:
     import uvicorn
+    print(f"Dashboard: http://{args.host}:{args.port}/")
     uvicorn.run("breezy_bot.api.app:create_app", factory=True, host=args.host, port=args.port)
     return 0
 
@@ -249,7 +317,11 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--starting-cash", default="10000")
         sp.add_argument("--data-dir", default="data")
         if data:
-            sp.add_argument("--csv", default=None, help="OHLCV CSV file (default: synthetic)")
+            sp.add_argument("--csv", default=None, help="OHLCV CSV file (overrides --source)")
+            sp.add_argument("--source", default="synthetic", choices=["synthetic", "live"],
+                            help="synthetic (default) or live public market data via ccxt")
+            sp.add_argument("--market-venue", default="okx",
+                            help="venue for --source live (okx, kraken, coinbase, binance)")
             sp.add_argument("--symbol", default="BTC/USDT")
             sp.add_argument("--bars", type=int, default=1500)
             sp.add_argument("--seed", type=int, default=42)
@@ -273,7 +345,25 @@ def build_parser() -> argparse.ArgumentParser:
     common(pa)
     pa.set_defaults(func=cmd_paper)
 
-    s = sub.add_parser("serve", help="start the API control plane")
+    f = sub.add_parser("fetch-data", help="download real public candles and save them as CSV")
+    f.add_argument("--venue", default="okx", help="okx, kraken, coinbase, binance")
+    f.add_argument("--symbol", default="BTC/USDT")
+    f.add_argument("--interval", default="1h", choices=["5m", "15m", "1h", "4h", "1d"])
+    f.add_argument("--bars", type=int, default=1000)
+    f.add_argument("--out", default=None)
+    f.add_argument("--data-dir", default="data")
+    f.set_defaults(func=cmd_fetch_data)
+
+    va = sub.add_parser("verify-adapter", help="check the ccxt live adapter (public checks; testnet orders if keys are set)")
+    va.add_argument("--venue", default="okx")
+    va.add_argument("--symbol", default="BTC/USDT")
+    va.add_argument("--sandbox", action="store_true",
+                    help="use the venue testnet/sandbox (required for order checks)")
+    va.add_argument("--allow-mainnet-orders", action="store_true",
+                    help="override the safety block and allow orders with live keys")
+    va.set_defaults(func=cmd_verify_adapter)
+
+    s = sub.add_parser("serve", help="start the API control plane and dashboard")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8000)
     s.set_defaults(func=cmd_serve)

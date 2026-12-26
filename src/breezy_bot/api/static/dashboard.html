@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Breezy Trading Bot · Dashboard</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0b1016;
+    --panel: #121a24;
+    --panel-2: #182331;
+    --line: #243244;
+    --text: #e6edf5;
+    --muted: #8ea0b5;
+    --accent: #2dd4a7;
+    --accent-2: #4da3ff;
+    --danger: #ff6b6b;
+    --warn: #ffb454;
+    --radius: 14px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: var(--sans);
+    color: var(--text);
+    background:
+      radial-gradient(1100px 600px at 85% -10%, rgba(77,163,255,.16), transparent 60%),
+      radial-gradient(900px 600px at -10% 110%, rgba(45,212,167,.12), transparent 60%),
+      var(--bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent-2); }
+  .hidden { display: none !important; }
+  button, input, select {
+    font: inherit;
+    color: var(--text);
+  }
+  button {
+    cursor: pointer;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    border-radius: 10px;
+    padding: 9px 14px;
+    transition: background .15s ease, border-color .15s ease, transform .05s ease;
+  }
+  button:hover { border-color: #3a5070; background: #1d2b3d; }
+  button:active { transform: translateY(1px); }
+  button.primary {
+    background: linear-gradient(135deg, #1fbf95, #2dd4a7);
+    color: #05251d;
+    border-color: transparent;
+    font-weight: 650;
+  }
+  button.primary:hover { background: linear-gradient(135deg, #22cda1, #3ee3b6); }
+  button.danger { border-color: rgba(255,107,107,.5); color: #ffb3b3; background: rgba(255,107,107,.08); }
+  button.danger:hover { background: rgba(255,107,107,.16); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  input, select {
+    width: 100%;
+    background: #0e151e;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 9px 11px;
+    outline: none;
+  }
+  input:focus, select:focus { border-color: var(--accent-2); box-shadow: 0 0 0 3px rgba(77,163,255,.15); }
+  label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); letter-spacing: .02em; }
+
+  /* Login */
+  #login-view {
+    min-height: 100%;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+  }
+  .login-card {
+    width: min(420px, 100%);
+    background: rgba(18,26,36,.92);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 30px;
+    box-shadow: 0 24px 60px rgba(0,0,0,.45);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+  .logo {
+    width: 38px; height: 38px; border-radius: 11px;
+    background: linear-gradient(135deg, #2dd4a7, #4da3ff);
+    display: grid; place-items: center;
+    color: #06131c; font-weight: 800; font-size: 18px;
+  }
+  .brand h1 { font-size: 19px; margin: 0; letter-spacing: -.01em; }
+  .login-card p.sub { color: var(--muted); font-size: 13px; margin: 6px 0 20px; line-height: 1.5; }
+  .login-card .field { margin-bottom: 14px; }
+  .login-card button { width: 100%; margin-top: 6px; }
+
+  /* Shell */
+  #app-view { max-width: 1240px; margin: 0 auto; padding: 22px 22px 60px; }
+  header.top {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; padding: 10px 0 20px; flex-wrap: wrap;
+  }
+  header.top .brand h1 { font-size: 18px; }
+  .who { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12px; padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--panel);
+    color: var(--muted);
+  }
+  .pill.ok { color: #7ff0d0; border-color: rgba(45,212,167,.4); background: rgba(45,212,167,.08); }
+  .pill.bad { color: #ffb3b3; border-color: rgba(255,107,107,.45); background: rgba(255,107,107,.08); }
+  .pill.warn { color: #ffd7a1; border-color: rgba(255,180,84,.45); background: rgba(255,180,84,.08); }
+
+  .banner {
+    border: 1px solid var(--line);
+    background: rgba(18,26,36,.85);
+    border-radius: var(--radius);
+    padding: 11px 15px;
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.5;
+    margin-bottom: 18px;
+  }
+  .grid { display: grid; gap: 16px; }
+  .card {
+    background: rgba(18,26,36,.92);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px;
+  }
+  .card h2 { margin: 0 0 4px; font-size: 14px; letter-spacing: .01em; }
+  .card p.hint { margin: 0 0 14px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+
+  .controls {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 12px;
+    align-items: end;
+  }
+  .controls .actions { display: flex; gap: 8px; }
+  @media (max-width: 1000px) { .controls { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 640px) { .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 12px;
+    margin: 4px 0 16px;
+  }
+  @media (max-width: 1000px) { .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 560px) { .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .metric {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px 13px;
+  }
+  .metric .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .metric .v { font-size: 20px; font-weight: 650; margin-top: 5px; font-variant-numeric: tabular-nums; }
+  .metric .v.pos { color: #6ee7c0; }
+  .metric .v.neg { color: #ff9b9b; }
+
+  .chart-wrap { position: relative; height: 280px; }
+  canvas { width: 100%; height: 100%; display: block; }
+
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+
+  .kv { display: grid; grid-template-columns: 1fr auto; gap: 8px 14px; font-size: 13px; }
+  .kv .k { color: var(--muted); }
+  .kv .v { font-variant-numeric: tabular-nums; }
+
+  .row-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .row-actions input { flex: 1 1 160px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: left; color: var(--muted); font-weight: 500; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 7px 8px; border-bottom: 1px solid rgba(36,50,68,.6); vertical-align: top; }
+  td.mono { font-family: var(--mono); font-size: 11.5px; color: #b9c9dc; }
+  .audit-scroll { max-height: 250px; overflow: auto; }
+
+  .toast {
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+    background: #1b2838; border: 1px solid var(--line); color: var(--text);
+    border-radius: 12px; padding: 10px 16px; font-size: 13px;
+    box-shadow: 0 12px 32px rgba(0,0,0,.45);
+    opacity: 0; pointer-events: none; transition: opacity .2s ease;
+    max-width: min(560px, 92vw); text-align: center;
+  }
+  .toast.show { opacity: 1; }
+  .toast.err { border-color: rgba(255,107,107,.5); }
+  .spinner {
+    width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.25); border-top-color: #fff;
+    display: inline-block; vertical-align: -2px; margin-right: 6px;
+    animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<section id="login-view">
+  <form class="login-card" id="login-form" autocomplete="off">
+    <div class="brand">
+      <div class="logo">B</div>
+      <h1>Breezy Trading Bot</h1>
+    </div>
+    <p class="sub">Sign in to the control plane. Use the username and password printed by the local run script.</p>
+    <label class="field">Username
+      <input id="login-user" name="username" autocomplete="username" required maxlength="64">
+    </label>
+    <label class="field">Password
+      <input id="login-pass" name="password" type="password" autocomplete="current-password" required maxlength="256">
+    </label>
+    <button class="primary" type="submit" id="login-btn">Sign in</button>
+    <p class="sub" id="login-msg" style="margin:14px 0 0; color:#ffb3b3;"></p>
+  </form>
+</section>
+
+<main id="app-view" class="hidden">
+  <header class="top">
+    <div class="brand">
+      <div class="logo">B</div>
+      <h1>Breezy Trading Bot <span style="color:var(--muted); font-weight:400; font-size:13px;">· Dashboard</span></h1>
+    </div>
+    <div class="who">
+      <span id="who-user" class="pill"></span>
+      <span id="kill-pill" class="pill ok">Kill switch: off</span>
+      <button id="refresh-btn" type="button">Refresh</button>
+      <button id="logout-btn" type="button">Sign out</button>
+    </div>
+  </header>
+
+  <div class="banner">
+    <strong>Research tool, not investment advice.</strong> A backtest is a test on past data, not a forecast.
+    Nothing here guarantees profit. Live trading is not enabled. Strategies shown are simple baselines.
+  </div>
+
+  <section class="card">
+    <h2>Run a backtest</h2>
+    <p class="hint">Pick a strategy and a data source. Real market data comes from free public exchange candles and needs no API key.</p>
+    <form id="bt-form" class="controls">
+      <label class="field">Strategy
+        <select id="bt-strategy"></select>
+      </label>
+      <label class="field">Data source
+        <select id="bt-source">
+          <option value="live">Real market data</option>
+          <option value="synthetic">Simulated data</option>
+        </select>
+      </label>
+      <label class="field">Venue
+        <select id="bt-venue">
+          <option value="okx">OKX</option>
+          <option value="kraken">Kraken</option>
+          <option value="coinbase">Coinbase</option>
+          <option value="binance">Binance</option>
+        </select>
+      </label>
+      <label class="field">Symbol
+        <select id="bt-symbol">
+          <option value="BTC/USDT">BTC/USDT</option>
+          <option value="ETH/USDT">ETH/USDT</option>
+        </select>
+      </label>
+      <label class="field">Bars (hours)
+        <input id="bt-bars" type="number" min="300" max="3000" step="100" value="1500">
+      </label>
+      <div class="actions">
+        <button class="primary" type="submit" id="bt-run" style="width:100%;">Run backtest</button>
+      </div>
+    </form>
+    <p class="hint" id="bt-status" style="margin:12px 0 0;"></p>
+  </section>
+
+  <section class="card" id="bt-result-card" style="margin-top:16px;">
+    <div style="display:flex; justify-content:space-between; align-items:baseline; gap:10px; flex-wrap:wrap;">
+      <h2 id="bt-title">Results</h2>
+      <span id="bt-source-pill" class="pill"></span>
+    </div>
+    <p class="hint" id="bt-sub">Run a backtest to see the equity curve and metrics.</p>
+    <div class="metrics" id="metric-grid"></div>
+    <div class="chart-wrap">
+      <canvas id="equity-chart" aria-label="Equity curve"></canvas>
+    </div>
+    <p class="hint" id="bt-note" style="margin:12px 0 0;"></p>
+  </section>
+
+  <div class="two-col">
+    <section class="card">
+      <h2>Risk limits</h2>
+      <p class="hint">The fail-closed risk engine checks every order against these limits.</p>
+      <div class="kv" id="policy-kv"></div>
+    </section>
+
+    <section class="card">
+      <h2>Kill switch</h2>
+      <p class="hint">When on, every new order is blocked. Triggering is for traders and admins; reset is admin only.</p>
+      <div class="kv" id="kill-kv"></div>
+      <div class="row-actions">
+        <input id="kill-reason" maxlength="300" placeholder="Reason (required to trigger)">
+        <button class="danger" id="kill-trigger" type="button">Trigger</button>
+        <button id="kill-reset" type="button">Reset</button>
+      </div>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:16px;">
+    <h2>Audit trail</h2>
+    <p class="hint" id="audit-hint">Tamper-evident log of logins, policy changes, kill-switch actions, and orders.</p>
+    <div class="audit-scroll">
+      <table>
+        <thead><tr><th>#</th><th>Time</th><th>Event</th><th>Actor</th><th>Details</th></tr></thead>
+        <tbody id="audit-body"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+  var token = null;
+  var me = null;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  var toastTimer = null;
+  function toast(msg, isErr) {
+    var t = $("toast");
+    t.textContent = msg;
+    t.className = "toast show" + (isErr ? " err" : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = "toast"; }, 4200);
+  }
+
+  async function api(path, opts) {
+    opts = opts || {};
+    var headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
+    if (token) headers["Authorization"] = "Bearer " + token;
+    var res = await fetch(path, {
+      method: opts.method || "GET",
+      headers: headers,
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    });
+    var data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    if (!res.ok) {
+      var detail = data && data.detail ? (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail)) : ("HTTP " + res.status);
+      throw new Error(detail);
+    }
+    return data;
+  }
+
+  function fmt(v, digits) {
+    if (v === null || v === undefined) return "—";
+    if (typeof v === "number") {
+      if (!isFinite(v)) return "n/a";
+      return v.toFixed(digits === undefined ? 2 : digits);
+    }
+    return String(v);
+  }
+  function pct(v) {
+    if (v === null || v === undefined || !isFinite(v)) return "—";
+    return (v * 100).toFixed(2) + "%";
+  }
+
+  // ---------- chart ----------
+  function drawEquity(points) {
+    var canvas = $("equity-chart");
+    var dpr = window.devicePixelRatio || 1;
+    var rect = canvas.getBoundingClientRect();
+    var w = Math.max(300, rect.width), h = Math.max(220, rect.height);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    var ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (!points || points.length < 2) {
+      ctx.fillStyle = "#8ea0b5";
+      ctx.font = "13px system-ui, sans-serif";
+      ctx.fillText("No equity data yet.", 16, 30);
+      return;
+    }
+    var padL = 62, padR = 16, padT = 16, padB = 28;
+    var iw = w - padL - padR, ih = h - padT - padB;
+    var vals = points.map(function (p) { return p.v; });
+    var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+    if (min === max) { min -= 1; max += 1; }
+    var span = max - min;
+    min -= span * 0.08; max += span * 0.08;
+    var x = function (i) { return padL + (i / (points.length - 1)) * iw; };
+    var y = function (v) { return padT + (1 - (v - min) / (max - min)) * ih; };
+
+    // grid + y labels
+    ctx.font = "11px system-ui, sans-serif";
+    ctx.fillStyle = "#8ea0b5";
+    ctx.strokeStyle = "rgba(36,50,68,.8)";
+    ctx.lineWidth = 1;
+    for (var g = 0; g <= 4; g++) {
+      var gv = min + ((max - min) * g) / 4;
+      var gy = y(gv);
+      ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
+      ctx.fillText(gv.toFixed(0), 8, gy + 4);
+    }
+    // x labels (start / mid / end)
+    var labels = [0, Math.floor((points.length - 1) / 2), points.length - 1];
+    labels.forEach(function (idx, k) {
+      var txt = (points[idx].t || "").slice(0, 10);
+      ctx.textAlign = k === 0 ? "left" : (k === 2 ? "right" : "center");
+      ctx.fillText(txt, x(idx), h - 8);
+    });
+    ctx.textAlign = "left";
+
+    // area fill
+    var first = y(points[0].v);
+    var grad = ctx.createLinearGradient(0, padT, 0, h - padB);
+    grad.addColorStop(0, "rgba(45,212,167,.28)");
+    grad.addColorStop(1, "rgba(45,212,167,0)");
+    ctx.beginPath();
+    ctx.moveTo(x(0), h - padB);
+    for (var i = 0; i < points.length; i++) ctx.lineTo(x(i), y(points[i].v));
+    ctx.lineTo(x(points.length - 1), h - padB);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // line
+    ctx.beginPath();
+    for (var j = 0; j < points.length; j++) {
+      if (j === 0) ctx.moveTo(x(j), y(points[j].v));
+      else ctx.lineTo(x(j), y(points[j].v));
+    }
+    ctx.strokeStyle = "#2dd4a7";
+    ctx.lineWidth = 2;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+
+    // starting capital dashed line
+    ctx.beginPath();
+    ctx.setLineDash([4, 4]);
+    ctx.moveTo(padL, first);
+    ctx.lineTo(w - padR, first);
+    ctx.strokeStyle = "rgba(142,160,181,.5)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  var lastCurve = [];
+  window.addEventListener("resize", function () {
+    if (lastCurve.length) drawEquity(lastCurve);
+  });
+
+  // ---------- data loading ----------
+  async function loadPolicy() {
+    var p = await api("/api/v1/risk/policy");
+    var rows = [
+      ["Allowed symbols", (p.allowed_symbols || []).join(", ")],
+      ["Allowed venues", (p.allowed_venues || []).join(", ")],
+      ["Max order notional (USDT)", p.max_order_notional],
+      ["Min order notional (USDT)", p.min_order_notional],
+      ["Price collar", p.price_collar_pct + "%"],
+      ["Max position per symbol (USDT)", p.max_position_notional_per_symbol],
+      ["Max gross exposure (USDT)", p.max_gross_exposure],
+      ["Max exposure vs equity", p.max_position_pct_equity + "%"],
+      ["Max daily loss", p.max_daily_loss_pct + "%"],
+      ["Max drawdown (kill switch)", p.max_drawdown_pct + "%"],
+      ["Leverage limit", p.leverage_limit + "x"],
+      ["Max orders per minute", p.max_orders_per_minute]
+    ];
+    $("policy-kv").innerHTML = rows.map(function (r) {
+      return '<div class="k">' + esc(r[0]) + '</div><div class="v">' + esc(r[1]) + "</div>";
+    }).join("");
+  }
+
+  function renderKill(st) {
+    var active = !!st.active;
+    var pill = $("kill-pill");
+    pill.textContent = "Kill switch: " + (active ? "ON" : "off");
+    pill.className = "pill " + (active ? "bad" : "ok");
+    var rows = [
+      ["State", active ? "ACTIVE — all new orders blocked" : "Inactive"],
+      ["Scope", st.scope || "—"],
+      ["Target", st.target || "—"],
+      ["Triggered by", st.triggered_by || "—"],
+      ["Reason", st.reason || "—"],
+      ["Since", st.triggered_at || "—"]
+    ];
+    $("kill-kv").innerHTML = rows.map(function (r) {
+      return '<div class="k">' + esc(r[0]) + '</div><div class="v">' + esc(r[1]) + "</div>";
+    }).join("");
+  }
+
+  async function loadKill() {
+    renderKill(await api("/api/v1/killswitch"));
+  }
+
+  async function loadAudit() {
+    var a = await api("/api/v1/audit?limit=50");
+    $("audit-hint").textContent = "Tamper-evident log. Chain " + (a.chain_ok ? "intact" : "BROKEN") +
+      ". Merkle root: " + String(a.merkle_root || "").slice(0, 16) + "…";
+    var entries = (a.entries || []).slice().reverse();
+    $("audit-body").innerHTML = entries.map(function (e) {
+      var details = JSON.stringify(e.payload || e.data || {});
+      if (details.length > 110) details = details.slice(0, 110) + "…";
+      return "<tr><td>" + esc(e.sequence) + "</td><td class=\"mono\">" + esc(String(e.ts || "").replace("T", " ").slice(0, 19)) +
+        "</td><td>" + esc(e.event_type) + "</td><td>" + esc(e.actor || "") +
+        "</td><td class=\"mono\">" + esc(details) + "</td></tr>";
+    }).join("") || '<tr><td colspan="5" style="color:var(--muted)">No entries yet.</td></tr>';
+  }
+
+  async function loadStrategies() {
+    var names = await api("/api/v1/strategies");
+    $("bt-strategy").innerHTML = names.map(function (n) {
+      var label = n.replace(/_/g, " ");
+      return '<option value="' + esc(n) + '">' + esc(label.charAt(0).toUpperCase() + label.slice(1)) + "</option>";
+    }).join("");
+    var preferred = names.indexOf("vol_trend");
+    if (preferred >= 0) $("bt-strategy").value = "vol_trend";
+  }
+
+  async function refreshAll() {
+    await Promise.all([loadPolicy(), loadKill(), loadAudit()]);
+  }
+
+  // ---------- backtest ----------
+  function renderResult(r) {
+    var m = r.metrics || {};
+    $("bt-title").textContent = "Results · " + String(r.strategy || "").replace(/_/g, " ");
+    var pill = $("bt-source-pill");
+    if (r.simulated) {
+      pill.className = "pill warn";
+      pill.textContent = "Simulated data";
+    } else {
+      pill.className = "pill ok";
+      pill.textContent = "Real market data · " + r.venue;
+    }
+    var sub = [];
+    if (r.symbol) sub.push(r.symbol);
+    if (r.interval) sub.push(r.interval);
+    if (r.bars) sub.push(r.bars + " bars");
+    if (r.data_hash) sub.push("data hash " + String(r.data_hash).slice(0, 12));
+    $("bt-sub").textContent = sub.join(" · ");
+
+    var ret = Number(m.total_return);
+    var tiles = [
+      ["Total return", pct(ret), ret >= 0 ? "pos" : "neg"],
+      ["Sharpe", fmt(Number(m.sharpe), 2), ""],
+      ["Max drawdown", pct(Number(m.max_drawdown)), ""],
+      ["Trades", fmt(m.total_trades, 0), ""],
+      ["Win rate", pct(Number(m.win_rate)), ""],
+      ["Ending equity", "$" + fmt(Number(m.ending_equity), 2), ""]
+    ];
+    $("metric-grid").innerHTML = tiles.map(function (t) {
+      return '<div class="metric"><div class="k">' + esc(t[0]) + '</div><div class="v ' + t[2] + '">' + esc(t[1]) + "</div></div>";
+    }).join("");
+    lastCurve = r.equity_curve || [];
+    drawEquity(lastCurve);
+    var notes = [r.note || ""];
+    if (r.rejected_count) notes.push(r.rejected_count + " order attempt(s) were rejected by risk or cost rules.");
+    if (r.warnings && r.warnings.length) notes.push("Warnings: " + r.warnings.join("; "));
+    $("bt-note").textContent = notes.filter(Boolean).join(" ");
+  }
+
+  $("bt-form").addEventListener("submit", async function (ev) {
+    ev.preventDefault();
+    var btn = $("bt-run");
+    btn.disabled = true;
+    $("bt-status").innerHTML = '<span class="spinner"></span>Running backtest… this can take a few seconds with real data.';
+    try {
+      var body = {
+        strategy: $("bt-strategy").value,
+        source: $("bt-source").value,
+        venue: $("bt-venue").value,
+        symbol: $("bt-symbol").value,
+        interval: "1h",
+        bars: Math.max(300, Math.min(3000, parseInt($("bt-bars").value, 10) || 1500))
+      };
+      var res = await api("/api/v1/backtests", { method: "POST", body: body });
+      renderResult(res);
+      $("bt-status").textContent = "";
+      toast("Backtest finished.");
+    } catch (e) {
+      $("bt-status").textContent = "Backtest failed: " + e.message;
+      toast("Backtest failed: " + e.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // ---------- kill switch actions ----------
+  $("kill-trigger").addEventListener("click", async function () {
+    var reason = ($("kill-reason").value || "").trim();
+    if (reason.length < 3) { toast("Write a reason (at least 3 characters).", true); return; }
+    try {
+      var st = await api("/api/v1/killswitch/trigger", { method: "POST", body: { reason: reason, scope: "GLOBAL" } });
+      renderKill(st);
+      $("kill-reason").value = "";
+      toast("Kill switch is ON. New orders are blocked.");
+      loadAudit();
+    } catch (e) { toast(e.message, true); }
+  });
+  $("kill-reset").addEventListener("click", async function () {
+    try {
+      var st = await api("/api/v1/killswitch/reset", { method: "POST", body: { reason: ($("kill-reason").value || "").trim() } });
+      renderKill(st);
+      $("kill-reason").value = "";
+      toast("Kill switch is off.");
+      loadAudit();
+    } catch (e) { toast(e.message, true); }
+  });
+
+  $("refresh-btn").addEventListener("click", async function () {
+    try { await refreshAll(); toast("Refreshed."); } catch (e) { toast(e.message, true); }
+  });
+
+  $("logout-btn").addEventListener("click", function () {
+    token = null; me = null; lastCurve = [];
+    $("app-view").classList.add("hidden");
+    $("login-view").classList.remove("hidden");
+    $("login-pass").value = "";
+    $("bt-sub").textContent = "Run a backtest to see the equity curve and metrics.";
+    $("metric-grid").innerHTML = "";
+    drawEquity([]);
+  });
+
+  async function enterApp() {
+    me = await api("/api/v1/me");
+    $("who-user").textContent = me.username + " · " + me.role + " · " + me.tenant_id;
+    $("login-view").classList.add("hidden");
+    $("app-view").classList.remove("hidden");
+    await loadStrategies();
+    await refreshAll();
+    drawEquity([]);
+  }
+
+  $("login-form").addEventListener("submit", async function (ev) {
+    ev.preventDefault();
+    $("login-msg").textContent = "";
+    var btn = $("login-btn");
+    btn.disabled = true; btn.textContent = "Signing in…";
+    try {
+      var res = await api("/api/v1/auth/login", {
+        method: "POST",
+        body: { username: $("login-user").value.trim(), password: $("login-pass").value }
+      });
+      token = res.access_token;
+      await enterApp();
+      $("login-pass").value = "";
+    } catch (e) {
+      $("login-msg").textContent = e.message === "invalid credentials" ? "Wrong username or password." : e.message;
+    } finally {
+      btn.disabled = false; btn.textContent = "Sign in";
+    }
+  });
+
+  drawEquity([]);
+})();
+</script>
+</body>
+</html>

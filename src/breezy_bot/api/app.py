@@ -11,14 +11,15 @@ Security properties enforced here:
 
 from __future__ import annotations
 
+import math
 import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 
 from .. import __version__
@@ -26,8 +27,11 @@ from ..config import RiskPolicy
 from ..connectors.resilience import TokenBucket
 from ..strategy import STRATEGIES, make_strategy
 from ..backtest.engine import BacktestConfig, run_backtest
-from ..marketdata import synthetic_candles
+from ..marketdata import check_candle_quality, synthetic_candles
+from ..marketdata_live import fetch_ohlcv_candles
 from ..observability import Metrics
+
+DASHBOARD_HTML = Path(__file__).parent / "static" / "dashboard.html"
 from ..security.rbac import ForbiddenError, Role, has_permission
 from .auth import AuthService, Session, UserAccount, verify_password
 from .service import ControlPlane
@@ -67,6 +71,10 @@ class BacktestRequest(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     bars: int = Field(default=1500, ge=300, le=5000)
     seed: int = 42
+    source: Literal["synthetic", "live"] = "synthetic"
+    venue: str = Field(default="okx", max_length=32)
+    symbol: str = Field(default="BTC/USDT", max_length=32)
+    interval: str = Field(default="1h", max_length=8)
 
 
 @dataclass
@@ -133,7 +141,11 @@ def build_app(
             )
             raise HTTPException(status.HTTP_403_FORBIDDEN, "forbidden")
 
-    # -- health & metrics --------------------------------------------------
+    # -- dashboard & health ------------------------------------------------
+    @app.get("/", include_in_schema=False)
+    def dashboard() -> FileResponse:
+        return FileResponse(DASHBOARD_HTML, media_type="text/html; charset=utf-8")
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
@@ -270,17 +282,55 @@ def build_app(
         require(ctx, "backtests:run")
         if req.strategy not in STRATEGIES:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "unknown strategy")
+        if req.interval not in ("1h", "4h", "1d"):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "interval must be 1h, 4h, or 1d")
+        venue = req.venue
         try:
-            candles = synthetic_candles(n=req.bars, seed=req.seed)
-            strat = make_strategy(req.strategy, req.params)
-            result = run_backtest(strat, candles, BacktestConfig())
+            stratum = make_strategy(req.strategy, req.params)
+            if req.source == "live":
+                candles = fetch_ohlcv_candles(
+                    req.symbol, req.interval, req.bars, venue=req.venue
+                )
+                data_quality = check_candle_quality(candles)
+                note = (
+                    f"Historical simulation on real public candles from {req.venue}. "
+                    "A backtest tests a hypothesis on past data. It is not a forecast or evidence of profit."
+                )
+            else:
+                candles = synthetic_candles(symbol=req.symbol, n=req.bars, seed=req.seed)
+                data_quality = check_candle_quality(candles)
+                note = "Historical simulation on synthetic data. Not a forecast or evidence of profit."
+            periods = {"1h": 8760.0, "4h": 2190.0, "1d": 365.0}[req.interval]
+            result = run_backtest(stratum, candles,
+                                  BacktestConfig(periods_per_year=periods))
         except (ValueError, KeyError) as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001 - venue/network failure
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY,
+                f"market data fetch failed: {type(exc).__name__}",
+            ) from exc
+        curve = result.equity_curve
+        step = max(1, len(curve) // 400)
+        points = [{"t": ts.isoformat(), "v": float(eq)} for ts, eq in curve[::step]]
+        if curve and points[-1]["t"] != curve[-1][0].isoformat():
+            points.append({"t": curve[-1][0].isoformat(), "v": float(curve[-1][1])})
+        metrics = {k: (v if not (isinstance(v, float) and not math.isfinite(v)) else None)
+                   for k, v in result.metrics.items()}
         return {
-            "simulated": True,
-            "note": "Historical simulation on synthetic data. Not a forecast or evidence of profit.",
-            "strategy": req.strategy, "params": req.params, "bars": req.bars,
-            "metrics": {k: (v if not isinstance(v, float) else v) for k, v in result.metrics.items()},
+            "simulated": req.source != "live",
+            "source": req.source,
+            "venue": venue,
+            "symbol": req.symbol,
+            "interval": req.interval,
+            "data_hash": result.data_hash,
+            "data_issues": data_quality.issues[:5],
+            "note": note,
+            "strategy": req.strategy, "params": req.params, "bars": len(candles),
+            "rejected_count": len(result.rejected),
+            "warnings": result.warnings,
+            "metrics": metrics,
+            "equity_curve": points,
         }
 
     return app
