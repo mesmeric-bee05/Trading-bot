@@ -7,12 +7,13 @@ from typing import Any, Type
 from ..core import Strategy
 from .builtin import (
     AvellanedaStoikovStrategy, BuyAndHoldStrategy, MeanReversionStrategy,
-    VolatilityTargetedTrendStrategy,
+    RegimeTrendStrategy, VolatilityTargetedTrendStrategy,
 )
 
 STRATEGIES: dict[str, Type[Strategy]] = {
     "buy_and_hold": BuyAndHoldStrategy,
     "vol_trend": VolatilityTargetedTrendStrategy,
+    "regime_trend": RegimeTrendStrategy,
     "mean_reversion": MeanReversionStrategy,
     "avellaneda_stoikov": AvellanedaStoikovStrategy,
 }

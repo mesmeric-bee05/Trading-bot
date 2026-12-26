@@ -136,7 +136,7 @@
 
   .controls {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 12px;
     align-items: end;
   }
@@ -237,7 +237,8 @@
 
   <div class="banner">
     <strong>Research tool, not investment advice.</strong> A backtest is a test on past data, not a forecast.
-    Nothing here guarantees profit. Live trading is not enabled. Strategies shown are simple baselines.
+    Nothing here guarantees profit. Live trading is not enabled. The strategies are research baselines;
+    the promotion gate rejects most of them.
   </div>
 
   <section class="card">
@@ -267,8 +268,15 @@
           <option value="ETH/USDT">ETH/USDT</option>
         </select>
       </label>
-      <label class="field">Bars (hours)
-        <input id="bt-bars" type="number" min="300" max="3000" step="100" value="1500">
+      <label class="field">Bar size
+        <select id="bt-interval">
+          <option value="1h">1 hour</option>
+          <option value="4h">4 hours</option>
+          <option value="1d">1 day</option>
+        </select>
+      </label>
+      <label class="field">Bars (max 5000; 2500 days ≈ 6.8 years)
+        <input id="bt-bars" type="number" min="300" max="5000" step="100" value="1500">
       </label>
       <div class="actions">
         <button class="primary" type="submit" id="bt-run" style="width:100%;">Run backtest</button>
@@ -280,7 +288,10 @@
   <section class="card" id="bt-result-card" style="margin-top:16px;">
     <div style="display:flex; justify-content:space-between; align-items:baseline; gap:10px; flex-wrap:wrap;">
       <h2 id="bt-title">Results</h2>
-      <span id="bt-source-pill" class="pill"></span>
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span id="bt-source-pill" class="pill"></span>
+        <button id="bt-csv" type="button" disabled>Download report (CSV)</button>
+      </div>
     </div>
     <p class="hint" id="bt-sub">Run a backtest to see the equity curve and metrics.</p>
     <div class="metrics" id="metric-grid"></div>
@@ -288,6 +299,20 @@
       <canvas id="equity-chart" aria-label="Equity curve"></canvas>
     </div>
     <p class="hint" id="bt-note" style="margin:12px 0 0;"></p>
+  </section>
+
+  <section class="card" style="margin-top:16px;">
+    <h2>AI assistant</h2>
+    <p class="hint">Ask about the numbers, the risk rules, the testnet steps, or the last result.
+      Answers explain the tool only; they are not trading advice. Without a model key it uses
+      built-in explanations. If the server has <code>BREEZY_LLM_API_KEY</code> set, it uses a hosted
+      language model instead.</p>
+    <div class="row-actions" style="margin-top:0;">
+      <input id="asst-q" maxlength="1000" placeholder="Example: Explain the last result in plain words">
+      <button class="primary" id="asst-ask" type="button">Ask</button>
+    </div>
+    <p class="hint" id="asst-status" style="margin:10px 0 0;"></p>
+    <div id="asst-answer" style="white-space:pre-wrap; font-size:13.5px; line-height:1.6; margin-top:10px;"></div>
   </section>
 
   <div class="two-col">
@@ -458,6 +483,7 @@
   }
 
   var lastCurve = [];
+  var lastResult = null;
   window.addEventListener("resize", function () {
     if (lastCurve.length) drawEquity(lastCurve);
   });
@@ -526,8 +552,9 @@
       var label = n.replace(/_/g, " ");
       return '<option value="' + esc(n) + '">' + esc(label.charAt(0).toUpperCase() + label.slice(1)) + "</option>";
     }).join("");
-    var preferred = names.indexOf("vol_trend");
-    if (preferred >= 0) $("bt-strategy").value = "vol_trend";
+    var preferred = names.indexOf("regime_trend");
+    if (preferred < 0) preferred = names.indexOf("vol_trend");
+    if (preferred >= 0) $("bt-strategy").value = names[preferred];
   }
 
   async function refreshAll() {
@@ -566,6 +593,8 @@
       return '<div class="metric"><div class="k">' + esc(t[0]) + '</div><div class="v ' + t[2] + '">' + esc(t[1]) + "</div></div>";
     }).join("");
     lastCurve = r.equity_curve || [];
+    lastResult = r;
+    $("bt-csv").disabled = !r.report_csv;
     drawEquity(lastCurve);
     var notes = [r.note || ""];
     if (r.rejected_count) notes.push(r.rejected_count + " order attempt(s) were rejected by risk or cost rules.");
@@ -584,8 +613,8 @@
         source: $("bt-source").value,
         venue: $("bt-venue").value,
         symbol: $("bt-symbol").value,
-        interval: "1h",
-        bars: Math.max(300, Math.min(3000, parseInt($("bt-bars").value, 10) || 1500))
+        interval: $("bt-interval").value,
+        bars: Math.max(300, Math.min(5000, parseInt($("bt-bars").value, 10) || 1500))
       };
       var res = await api("/api/v1/backtests", { method: "POST", body: body });
       renderResult(res);
@@ -597,6 +626,59 @@
     } finally {
       btn.disabled = false;
     }
+  });
+
+  // ---------- report CSV download ----------
+  $("bt-csv").addEventListener("click", function () {
+    if (!lastResult || !lastResult.report_csv) { toast("Run a backtest first.", true); return; }
+    var name = ["breezy-report", lastResult.strategy, String(lastResult.symbol || "").replace("/", ""),
+      lastResult.interval, String(lastResult.source || "")].join("-").replace(/[^a-zA-Z0-9._-]/g, "-");
+    var blob = new Blob([lastResult.report_csv], { type: "text/csv;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = name + ".csv";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    toast("Report CSV downloaded.");
+  });
+
+  // ---------- AI assistant ----------
+  function assistantContext() {
+    if (!lastResult) return {};
+    return {
+      strategy: lastResult.strategy, params: lastResult.params, symbol: lastResult.symbol,
+      interval: lastResult.interval, bars: lastResult.bars, source: lastResult.source,
+      venue: lastResult.venue, start: lastResult.start, end: lastResult.end,
+      data_hash: lastResult.data_hash, metrics: lastResult.metrics,
+      rejected_count: lastResult.rejected_count, warnings: lastResult.warnings, note: lastResult.note
+    };
+  }
+
+  async function askAssistant() {
+    var q = ($("asst-q").value || "").trim();
+    if (q.length < 2) { toast("Type a question first.", true); return; }
+    var btn = $("asst-ask");
+    btn.disabled = true;
+    $("asst-status").innerHTML = '<span class="spinner"></span>Thinking…';
+    $("asst-answer").textContent = "";
+    try {
+      var res = await api("/api/v1/assistant", { method: "POST", body: { question: q, context: assistantContext() } });
+      var modeLabel = res.mode === "llm" ? "Hosted model" : (res.mode === "builtin_fallback" ? "Built-in answer (model unreachable)" : "Built-in answer");
+      $("asst-status").textContent = modeLabel + " · " + (res.disclaimer || "");
+      $("asst-answer").textContent = res.answer || "";
+    } catch (e) {
+      $("asst-status").textContent = "Assistant failed: " + e.message;
+      toast("Assistant failed: " + e.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  $("asst-ask").addEventListener("click", askAssistant);
+  $("asst-q").addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter") { ev.preventDefault(); askAssistant(); }
   });
 
   // ---------- kill switch actions ----------
@@ -626,12 +708,16 @@
   });
 
   $("logout-btn").addEventListener("click", function () {
-    token = null; me = null; lastCurve = [];
+    token = null; me = null; lastCurve = []; lastResult = null;
     $("app-view").classList.add("hidden");
     $("login-view").classList.remove("hidden");
     $("login-pass").value = "";
     $("bt-sub").textContent = "Run a backtest to see the equity curve and metrics.";
     $("metric-grid").innerHTML = "";
+    $("bt-csv").disabled = true;
+    $("asst-status").textContent = "";
+    $("asst-answer").textContent = "";
+    $("asst-q").value = "";
     drawEquity([]);
   });
 

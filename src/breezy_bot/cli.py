@@ -39,6 +39,9 @@ PARAM_GRIDS: dict[str, list[dict[str, Any]]] = {
     "vol_trend": [
         {"fast": f, "slow": s} for f in (10, 20, 30) for s in (80, 100, 130)
     ],
+    "regime_trend": [
+        {"fast": f, "slow": s} for f in (8, 10, 12) for s in (40, 50, 60)
+    ],
     "mean_reversion": [
         {"lookback": lb, "entry_z": z} for lb in (20, 30, 40) for z in (1.5, 2.0, 2.5)
     ],
@@ -50,6 +53,7 @@ PARAM_GRIDS: dict[str, list[dict[str, Any]]] = {
 
 SENSITIVITY_GRIDS: dict[str, list[dict[str, Any]]] = {
     "vol_trend": [{"fast": f, "slow": s} for f in (16, 20, 24) for s in (80, 100, 125)],
+    "regime_trend": [{"fast": f, "slow": s} for f in (9, 10, 11) for s in (45, 50, 55)],
     "mean_reversion": [{"lookback": lb, "entry_z": z} for lb in (24, 30, 36)
                        for z in (1.6, 2.0, 2.4)],
     "avellaneda_stoikov": [{"gamma": g, "kappa": k} for g in (0.08, 0.1, 0.12)
@@ -142,6 +146,16 @@ def cmd_backtest(args) -> int:
         Path(args.json).parent.mkdir(parents=True, exist_ok=True)
         Path(args.json).write_text(json.dumps(res.to_dict(), indent=2, default=str))
         print(f"\nreport written to {args.json}")
+    if getattr(args, "report_csv", None):
+        from .backtest.report import backtest_report_csv
+        report = backtest_report_csv(
+            res, strategy=args.strategy, symbol=candles[0].symbol, interval=args.interval,
+            bars=len(candles), source=source,
+            venue=getattr(args, "market_venue", "") if source != "synthetic data" else "",
+        )
+        Path(args.report_csv).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.report_csv).write_text(report, encoding="utf-8")
+        print(f"report CSV written to {args.report_csv}")
     return 0
 
 
@@ -170,7 +184,8 @@ def cmd_validate(args) -> int:
     registry = TrialRegistry(Path(args.data_dir) / "trials.jsonl")
     for w in wf.windows:
         per_period = float(w.oos_metrics["sharpe"]) / (config.periods_per_year ** 0.5)
-        registry.record(strategy=args.strategy, params=w.params, data_hash="synthetic",
+        registry.record(strategy=args.strategy, params=w.params,
+                        data_hash=data_fingerprint(candles),
                         sharpe_per_period=per_period, metrics={
                             "oos_sharpe": w.oos_metrics["sharpe"],
                             "oos_return": w.oos_metrics["total_return"],
@@ -330,6 +345,8 @@ def build_parser() -> argparse.ArgumentParser:
     b = sub.add_parser("backtest", help="run one historical simulation")
     common(b)
     b.add_argument("--json", default=None)
+    b.add_argument("--report-csv", default=None,
+                   help="write a CSV report (summary, trades, equity curve) to this path")
     b.set_defaults(func=cmd_backtest)
 
     v = sub.add_parser("validate", help="walk-forward, sensitivity, stressed costs, promotion gate")

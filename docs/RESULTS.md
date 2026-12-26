@@ -101,7 +101,94 @@ The paper result is close to the backtest result (both about -5%). Both use
 the same risk engine and order manager; only the fill timing and price model
 differ slightly.
 
-## 2. Synthetic data run (for comparison)
+## 2. Longer history (6.8 years) and the new strategy
+
+Short samples hide too much. This run uses 2500 **daily** bars from OKX,
+`BTC/USDT`, from 2020-02-22 to 2026-12-26 (data hash `d83da843bf47`). The data
+quality check passed. Over this period BTC rose from about 9,650 to about
+49,300 USDT, and it had a long bear market in 2022.
+
+Commands:
+
+```bash
+breezy fetch-data --venue okx --symbol BTC/USDT --interval 1d --bars 2500
+breezy backtest --strategy regime_trend --csv data/market/okx_BTCUSDT_1d.csv \
+  --symbol BTC/USDT --interval 1d --report-csv reports/regime_trend_1d_report.csv
+```
+
+The new strategy is `regime_trend`. It is long-only and simple:
+
+- It buys only when the price is above its 100-day average **and** the 10-day
+  average is above the 50-day average (the trend and the long trend agree).
+- It sizes the position as `min(20% of equity, 18% / recent volatility)`. When
+  the market is calm it holds a small position; when volatility jumps it
+  shrinks, so a crash cannot take a large share of the account.
+- It exits on a trend break, a regime break, or when the price falls 2.5 ATR
+  below the entry price.
+- It uses daily bars only and the same risk engine as every other strategy.
+
+The CSV report has three blocks: summary metrics, all trades, and the equity
+curve. You can also download it from the dashboard.
+
+| Metric | `vol_trend` | `regime_trend` |
+| --- | --- | --- |
+| Total return | +43.91% | **+77.42%** |
+| Ending equity | 14,391.14 | **17,742.10** |
+| Sharpe | 0.91 | **1.12** |
+| Max drawdown | 9.93% | **8.43%** |
+| Trades | 83 | 38 |
+| Win rate | 78.31% | 57.89% |
+| Fees | — | 175.02 |
+| Risk rejections | 0 | 0 |
+
+`regime_trend` made more money with less drawdown and fewer trades, and it
+stayed under the 10% drawdown limit. Average exposure was 9.2%: it sat in cash
+most of the time. That is the point of the volatility sizing.
+
+### Validation and promotion gate (daily data)
+
+Command:
+
+```bash
+breezy validate --strategy regime_trend --csv data/market/okx_BTCUSDT_1d.csv \
+  --symbol BTC/USDT --interval 1d
+```
+
+| Check | Result | Threshold | Pass? |
+| --- | --- | --- | --- |
+| Out-of-sample return | +23.59% | > 0 | PASS |
+| Out-of-sample median Sharpe | 0.72 | >= 0.5 | PASS |
+| OOS / IS Sharpe ratio | 0.53 | >= 0.7 | FAIL |
+| Worst window drawdown | 3.45% | <= 15% | PASS |
+| Parameter stability | degradation 0.15, stable 1.00 | <= 0.3 | PASS |
+| Doubled-cost return | +87.16% | > 0 | PASS |
+| PSR | 0.9785 | >= 0.95 | PASS |
+| Deflated Sharpe (DSR) | 0.0847 | >= 0.90 | FAIL |
+| Out-of-sample trades | 16 | >= 20 | FAIL |
+
+**Verdict: REJECT (6 of 9 checks passed).** `vol_trend` on the same daily data
+passes 5 of 9 checks and is also rejected.
+
+Why it still fails:
+
+- The out-of-sample Sharpe (0.72) is only 53% of the in-sample Sharpe (1.36).
+  Choosing parameters on the training window flattered the result.
+- The deflated Sharpe is low. After allowing for the seven recorded parameter
+  sets, the edge is not strong enough to rule out luck.
+- With only 16 out-of-sample trades, the sample is too small to trust.
+- The whole period was a rising market. A long-only rule gains from that. It
+  is not proof that the rule will work in the future.
+
+One more lesson from testing: a fixed-size version of this rule reached a 10.5%
+account drawdown, and the risk policy then blocked new entries for the rest of
+the test (`DRAWDOWN_LIMIT`). This is the fail-closed design working as intended:
+after a 10% drawdown the bot waits for a person to review it. The defaults
+above stay under the limit.
+
+A `validate` pass is still required before any promotion. Until then, research
+and paper trading only.
+
+## 3. Synthetic data run (for comparison)
 
 The same command on generated data (`--bars 2000`, default `--source synthetic`)
 gave a total return of +5.38% and Sharpe 1.46. Why the difference? The
@@ -112,7 +199,7 @@ real market data.
 The validation gate also rejects the synthetic demo run (in-sample Sharpe 4.70,
 out-of-sample -0.22). That is expected: the gate is built to say no.
 
-## 3. Live adapter verification
+## 4. Live adapter verification
 
 Command: `breezy verify-adapter --venue okx --symbol BTC/USDT`
 
@@ -140,9 +227,10 @@ queries it, and cancels it. It refuses to send orders to a live venue without
 the explicit `--allow-mainnet-orders` flag. Live trading stays off until this
 check passes and a strategy passes the promotion gate.
 
-## 4. What would need to happen before real money
+## 5. What would need to happen before real money
 
 1. Verify the adapter order cycle on a testnet (`verify-adapter --sandbox`).
+   Step-by-step key creation is in [TESTNET.md](TESTNET.md).
 2. Find a strategy that passes all promotion gate checks on real data with
    enough out-of-sample trades.
 3. Review the risk limits for your own capital.

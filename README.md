@@ -14,10 +14,11 @@ This repository implements the engineering core described in the two source blue
 - **Paper trading engine** that uses the exact same risk and OMS code as the live path, with a simulated venue.
 - **Backtesting with realistic costs**: next-bar-open fills, spread, slippage, fees, maker/taker, spot constraints, limit-touch fills.
 - **Overfitting controls**: walk-forward with purge gaps, parameter sensitivity, doubled-cost stress, trial registry, Probabilistic Sharpe Ratio, Deflated Sharpe Ratio, Probability of Backtest Overfitting (CSCV), and a promotion gate that defaults to `REJECT`.
-- **Strategies**: buy-and-hold benchmark, volatility-targeted trend, mean reversion, and Avellaneda–Stoikov market making.
+- **Strategies**: buy-and-hold benchmark, `regime_trend` (trend following with a long-term trend filter, volatility-scaled size and an ATR stop), volatility-targeted trend, mean reversion, and Avellaneda–Stoikov market making.
 - **Security**: AES-256-GCM envelope encryption per tenant, API-key permission validator that rejects withdrawal/transfer rights, tamper-evident hash-chained audit log with Merkle proofs, secret redaction in logs, RBAC, rate limiting, tenant isolation.
 - **Control-plane API** (FastAPI) for connections, risk policy, kill switch, audit, and backtests.
-- **Dashboard** at `/`: sign in, run a backtest on real or simulated data, see the equity curve and metrics, view risk limits, use the kill switch, and read the audit trail.
+- **Dashboard** at `/`: sign in, run a backtest on real or simulated data (1h, 4h or 1d bars, up to 5000 bars), see the equity curve and metrics, download the report as CSV, ask the AI assistant to explain the numbers, view risk limits, use the kill switch, and read the audit trail.
+- **AI assistant**: built-in plain-language explanations with no key; optional hosted language model when `BREEZY_LLM_API_KEY` is set. It only explains; it never trades or gives investment advice.
 - **Real market data**: free public candles from OKX, Kraken, Coinbase, or Binance via ccxt, with no API key. You can also save them as CSV for repeatable backtests.
 - **Live adapter check**: `breezy verify-adapter` tests the ccxt adapter against a real venue (public checks) and can run a safe testnet order cycle when testnet keys are given.
 - **No custody, no leverage, spot-first** by default. Live trading is off unless explicitly enabled and confirmed.
@@ -35,9 +36,22 @@ bash scripts/run_local.sh
 
 Windows (PowerShell):
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\run_local.ps1
-```
+1. Open PowerShell **in the project folder** (the folder that contains
+   `scripts`). For example:
+
+   ```powershell
+   cd C:\path\to\Trading-bot
+   ```
+
+2. Then run:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\run_local.ps1
+   ```
+
+If Windows says `The argument 'scripts\run_local.ps1' ... does not exist`, you
+are in the wrong folder (for example `C:\WINDOWS\system32`). Close that window,
+open PowerShell in the project folder, and run the command again.
 
 The script does these steps on the first run only:
 
@@ -50,6 +64,9 @@ Open the dashboard address in your browser (default: `http://127.0.0.1:8000/`).
 Sign in with the printed credentials. The dashboard lets you:
 
 - run a backtest on real market data (public exchange candles) or simulated data;
+- choose 1-hour, 4-hour or daily bars, up to 5000 bars (2500 daily bars is about 6.8 years);
+- download the result as a CSV report (summary, trades, equity curve);
+- ask the AI assistant to explain the numbers or the last result;
 - see the equity curve and key numbers;
 - check the risk limits and turn the kill switch on or off;
 - read the audit trail.
@@ -104,6 +121,20 @@ Or run a backtest directly on live public data without saving it:
 .venv/bin/breezy validate --strategy vol_trend --source live --bars 2400
 ```
 
+Longer history with the newer `regime_trend` strategy (daily bars, about 6.8
+years) and a CSV report:
+
+```bash
+.venv/bin/breezy fetch-data --venue okx --symbol BTC/USDT --interval 1d --bars 2500
+.venv/bin/breezy backtest --strategy regime_trend --csv data/market/okx_BTCUSDT_1d.csv \
+  --symbol BTC/USDT --interval 1d --report-csv reports/regime_trend_1d_report.csv
+.venv/bin/breezy validate --strategy regime_trend --csv data/market/okx_BTCUSDT_1d.csv \
+  --symbol BTC/USDT --interval 1d
+```
+
+The CSV report has three blocks: summary metrics, all trades, and the equity
+curve. In the dashboard, click **Download report (CSV)** after a backtest.
+
 Notes on real data:
 
 - Venues: `okx`, `kraken`, `coinbase`, `binance`. Some venues are blocked in some
@@ -133,9 +164,30 @@ export BREEZY_TESTNET_API_SECRET="..."
 ```
 
 The command refuses to place orders on a live venue unless you pass
-`--allow-mainnet-orders`. See [docs/RESULTS.md](docs/RESULTS.md) for the latest
-verification result: public checks pass; the order cycle is not yet verified
-with real testnet keys.
+`--allow-mainnet-orders`. OKX also needs its passphrase:
+`BREEZY_TESTNET_PASSWORD`. Step-by-step key creation and troubleshooting are in
+[docs/TESTNET.md](docs/TESTNET.md). See [docs/RESULTS.md](docs/RESULTS.md) for
+the latest verification result: public checks pass; the order cycle is not yet
+verified with real testnet keys.
+
+## AI assistant (optional hosted model)
+
+The dashboard has an **AI assistant** card that explains the metrics, the risk
+rules, the testnet steps, and the last result. With no setup it uses built-in
+plain-language answers. To use a hosted language model instead, add these to
+`.env.local` (or export them before `breezy serve`):
+
+```
+BREEZY_LLM_API_KEY=your-api-key
+BREEZY_LLM_BASE_URL=https://api.openai.com/v1   # any OpenAI-compatible endpoint
+BREEZY_LLM_MODEL=gpt-4o-mini
+```
+
+`BREEZY_LLM_API_KEY` always stays on the server and is never sent to the
+browser. Only the question and a small summary of the last backtest result are
+sent to the model. If the model call fails, the assistant falls back to its
+built-in answers. The assistant only explains; it cannot place orders and it
+does not give investment advice.
 
 Start the control plane and dashboard manually:
 
@@ -165,11 +217,11 @@ src/breezy_bot/
   risk/                       Fail-closed pre-trade engine, kill switch, circuit breakers
   oms/                        Order manager and reconciler
   portfolio/                  Account/positions/P&L, risk-parity allocator, correlation
-  backtest/                   Engine, metrics, overfitting statistics, walk-forward + gate
+  backtest/                   Engine, metrics, overfitting statistics, walk-forward + gate, report CSV
   security/                   Encryption, audit trail, redaction, RBAC
   observability.py            Prometheus text metrics, JSON logs
   runtime.py                  Paper-trading engine (shared risk/OMS path)
-  api/                        FastAPI control plane, auth, tenant-scoped service, dashboard page
+  api/                        FastAPI control plane, auth, tenant-scoped service, dashboard page, assistant
   cli.py                      backtest / validate / paper / fetch-data / verify-adapter / serve
 scripts/                      run_local.sh and run_local.ps1 for local start
 tests/                        Unit, property-style, integration, API, and market-data tests
@@ -187,7 +239,10 @@ docs/                         Architecture, research, security, validation, runb
 | Dashboard | Implemented at `/`; checked in a browser with a live-data backtest, risk limits, and audit trail. Kill-switch actions are tested at the API level |
 | Real market data | Implemented via ccxt public endpoints (OKX, Kraken, Coinbase, Binance). Verified with 2500 OKX BTC/USDT 1h candles; quality check passed |
 | Live exchange trading | **Not enabled.** Public adapter checks pass on OKX and Kraken. The testnet order cycle is not yet verified (needs testnet keys). Live trading stays off |
-| Strategies | Simple, deterministic baselines. On real OKX data the promotion gate rejects `vol_trend`; see [docs/RESULTS.md](docs/RESULTS.md). This is expected and correct |
+| Strategies | Deterministic research baselines. `regime_trend` beats `vol_trend` on 6.8 years of daily OKX data but the promotion gate still rejects it (6 of 9 checks pass); see [docs/RESULTS.md](docs/RESULTS.md). This is expected and correct |
+| Report CSV | Implemented in the dashboard and the CLI (`--report-csv`); tested |
+| AI assistant | Built-in explanations and optional hosted model; tested. It never trades or gives advice |
+| Testnet order-cycle check | Steps written in [docs/TESTNET.md](docs/TESTNET.md); still needs your OKX demo keys to run |
 | Multi-tenant billing, institutional HFT stack | Not built. See [docs/ROADMAP.md](docs/ROADMAP.md) |
 | Legal/regulatory | Not settled. A licence review is a gate before any paying user. See [docs/RESEARCH.md](docs/RESEARCH.md) |
 
@@ -197,7 +252,8 @@ docs/                         Architecture, research, security, validation, runb
 - [docs/RESEARCH.md](docs/RESEARCH.md): analysis of both PDFs, current top frameworks (2026), design decisions, gap analysis against the UVP innovation layer, legal gate for Kenya.
 - [docs/SECURITY.md](docs/SECURITY.md): STRIDE threat model, controls, OWASP API Top 10 mapping, key management.
 - [docs/VALIDATION.md](docs/VALIDATION.md): testing protocol, gate thresholds, how to promote a strategy, what is not proven.
-- [docs/RESULTS.md](docs/RESULTS.md): plain-language explanation of the real-data backtest, validation, paper trading, and adapter verification results.
+- [docs/RESULTS.md](docs/RESULTS.md): plain-language explanation of the real-data backtest, longer-history run, validation, paper trading, and adapter verification results.
+- [docs/TESTNET.md](docs/TESTNET.md): step-by-step guide to create OKX demo-trading keys and run the testnet order-cycle check.
 - [docs/RUNBOOK.md](docs/RUNBOOK.md): alerts, incident procedures, maintenance cadence.
 - [docs/ROADMAP.md](docs/ROADMAP.md): phased plan from paper to paid pilot, and how to approach the UVP innovations realistically.
 

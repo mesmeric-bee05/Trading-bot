@@ -27,9 +27,11 @@ from ..config import RiskPolicy
 from ..connectors.resilience import TokenBucket
 from ..strategy import STRATEGIES, make_strategy
 from ..backtest.engine import BacktestConfig, run_backtest
+from ..backtest.report import backtest_report_csv
 from ..marketdata import check_candle_quality, synthetic_candles
 from ..marketdata_live import fetch_ohlcv_candles
 from ..observability import Metrics
+from .assistant import answer_question
 
 DASHBOARD_HTML = Path(__file__).parent / "static" / "dashboard.html"
 from ..security.rbac import ForbiddenError, Role, has_permission
@@ -75,6 +77,11 @@ class BacktestRequest(BaseModel):
     venue: str = Field(default="okx", max_length=32)
     symbol: str = Field(default="BTC/USDT", max_length=32)
     interval: str = Field(default="1h", max_length=8)
+
+
+class AssistantRequest(BaseModel):
+    question: str = Field(min_length=2, max_length=1000)
+    context: dict[str, Any] = Field(default_factory=dict)
 
 
 @dataclass
@@ -317,6 +324,12 @@ def build_app(
             points.append({"t": curve[-1][0].isoformat(), "v": float(curve[-1][1])})
         metrics = {k: (v if not (isinstance(v, float) and not math.isfinite(v)) else None)
                    for k, v in result.metrics.items()}
+        source_label = "synthetic" if req.source == "synthetic" else f"live public candles ({venue})"
+        report_csv = backtest_report_csv(
+            result, strategy=req.strategy, symbol=req.symbol, interval=req.interval,
+            bars=len(candles), source=source_label,
+            venue=venue if req.source == "live" else "", note=note,
+        )
         return {
             "simulated": req.source != "live",
             "source": req.source,
@@ -324,6 +337,8 @@ def build_app(
             "symbol": req.symbol,
             "interval": req.interval,
             "data_hash": result.data_hash,
+            "start": candles[0].ts.isoformat(),
+            "end": candles[-1].ts.isoformat(),
             "data_issues": data_quality.issues[:5],
             "note": note,
             "strategy": req.strategy, "params": req.params, "bars": len(candles),
@@ -331,7 +346,21 @@ def build_app(
             "warnings": result.warnings,
             "metrics": metrics,
             "equity_curve": points,
+            "report_csv": report_csv,
         }
+
+    # -- assistant ---------------------------------------------------------
+    @app.post("/api/v1/assistant")
+    def assistant_ask(req: AssistantRequest, ctx: RequestContext = Depends(get_ctx)):
+        require(ctx, "backtests:run")
+        reply = answer_question(req.question, req.context)
+        plane.audit(ctx.session.tenant_id).record(
+            "assistant_question",
+            {"username": ctx.session.username, "mode": reply.get("mode"),
+             "chars": len(req.question)},
+            tenant_id=ctx.session.tenant_id, actor=ctx.session.username,
+        )
+        return reply
 
     return app
 
