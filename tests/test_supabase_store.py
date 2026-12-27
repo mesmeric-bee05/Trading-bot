@@ -61,12 +61,12 @@ def test_users_persist_in_backend_across_restarts(tmp_path):
     backend = FakeBackend()
     store = UserStore(tmp_path / "users.json", backend=backend)
     user = UserAccount.create("Alvin Macharia", "tenant-abcd1234", Role.ADMIN,
-                              "TestPassw0rd!2026", email="alvo4breezy@gmail.com")
+                              "TestPassw0rd!2026", email="alvin@example.com")
     store.add(user)
 
     assert "alvin macharia" in backend.users
     reloaded = UserStore(tmp_path / "users.json", backend=backend)
-    found = reloaded.find("ALVO4BREEZY@gmail.com")
+    found = reloaded.find("ALVIN@example.com")
     assert found is not None and found.username == "Alvin Macharia"
     assert reloaded.count() == 1
 

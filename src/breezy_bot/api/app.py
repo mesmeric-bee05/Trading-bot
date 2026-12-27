@@ -219,7 +219,14 @@ def build_app(
     register_limiter: dict[str, TokenBucket] = {}
     api_limiter: dict[str, TokenBucket] = {}
 
-    app = FastAPI(title="Breezy Trading Bot Control Plane", version=__version__)
+    # API docs are off by default: the live schema is not public on a deployed server.
+    # Set BREEZY_ENABLE_DOCS=1 for local API exploration.
+    docs_on = os.environ.get("BREEZY_ENABLE_DOCS", "").strip().lower() in {"1", "true", "yes"}
+    app = FastAPI(
+        title="Breezy Trading Bot Control Plane", version=__version__,
+        docs_url="/docs" if docs_on else None, redoc_url=None,
+        openapi_url="/openapi.json" if docs_on else None,
+    )
     app.state.plane = plane
     app.state.auth = auth
     app.state.metrics = app_metrics
@@ -271,6 +278,7 @@ def build_app(
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__,
                 "storage": "supabase-postgres" if db is not None else "local-files"}
+
 
     @app.get("/metrics")
     def metrics_endpoint(ctx: RequestContext = Depends(get_ctx)):

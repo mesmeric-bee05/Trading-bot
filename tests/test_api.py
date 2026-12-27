@@ -43,6 +43,11 @@ def test_health_and_security_headers(client):
     assert r.headers["cache-control"] == "no-store"
 
 
+def test_api_docs_are_off_by_default(client):
+    assert client.get("/docs").status_code == 404
+    assert client.get("/openapi.json").status_code == 404
+
+
 def test_login_success_and_failure(client):
     assert client.post("/api/v1/auth/login",
                        json={"username": "alice", "password": "password123"}).status_code == 200

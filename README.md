@@ -263,9 +263,10 @@ export BREEZY_USERS="admin:tenant-demo:admin:change-me-now-123"
 .venv/bin/breezy serve --port 8000
 ```
 
-Then open `http://127.0.0.1:8000/` for the dashboard, or
-`http://127.0.0.1:8000/docs` for API docs. Log in with the username and password
-from `BREEZY_USERS`, or use **Create account** on the page. Accounts created in
+Then open `http://127.0.0.1:8000/` for the dashboard. API docs at `/docs` are
+off by default; set `BREEZY_ENABLE_DOCS=1` to turn them on for local use. Log in
+with the username and password from `BREEZY_USERS`, or use **Create account**
+on the page. Accounts created in
 the dashboard are saved in `<data dir>/users.json` (or in
 `BREEZY_DATABASE_URL` when set) and survive a restart. `BREEZY_USERS` is only
 the bootstrap admin; remove it in production.

@@ -26,7 +26,7 @@ def _client(tmp_path, monkeypatch):
     return TestClient(app)
 
 
-def _register(client, username="Alvin Macharia", email="alvo4breezy@gmail.com", password=STRONG):
+def _register(client, username="Alvin Macharia", email="alvin@example.com", password=STRONG):
     return client.post("/api/v1/auth/register",
                        json={"username": username, "email": email, "password": password})
 
@@ -49,7 +49,7 @@ def test_register_login_by_email_and_private_tenant(tmp_path, monkeypatch):
 
     # Login works with the name (any case) and with the email.
     assert _auth(client, "alvin macharia", STRONG)
-    assert _auth(client, "alvo4breezy@gmail.com", STRONG)
+    assert _auth(client, "alvin@example.com", STRONG)
     assert client.post("/api/v1/auth/login", json={
         "username": "Alvo4Breezy@gmail.com", "password": "wrong-password1"}).status_code == 401
 
@@ -77,7 +77,7 @@ def test_register_validation_duplicates_and_persistence(tmp_path, monkeypatch):
     app2 = build_app(master_key=MASTER, api_secret=SECRET, users=[],
                      data_dir=str(tmp_path / "data"))
     client2 = TestClient(app2)
-    assert _auth(client2, "alvo4breezy@gmail.com", STRONG)
+    assert _auth(client2, "alvin@example.com", STRONG)
     # The stored file has no plaintext password.
     text = (Path(tmp_path) / "data" / "users.json").read_text(encoding="utf-8")
     assert STRONG not in text and "pbkdf2_sha256$" in text
@@ -88,14 +88,14 @@ def test_create_user_cli(tmp_path, monkeypatch):
 
     monkeypatch.delenv("BREEZY_DATABASE_URL", raising=False)
     args = build_parser().parse_args([
-        "create-user", "--username", "Alvin Macharia", "--email", "alvo4breezy@gmail.com",
+        "create-user", "--username", "Alvin Macharia", "--email", "alvin@example.com",
         "--password", STRONG, "--data-dir", str(tmp_path / "data"),
     ])
     assert args.func.__name__ == "cmd_create_user"
-    assert main(["create-user", "--username", "Alvin Macharia", "--email", "alvo4breezy@gmail.com",
+    assert main(["create-user", "--username", "Alvin Macharia", "--email", "alvin@example.com",
                  "--password", STRONG, "--data-dir", str(tmp_path / "data")]) == 0
     store = UserStore(tmp_path / "data" / "users.json")
-    user = store.find("alvo4breezy@gmail.com")
+    user = store.find("alvin@example.com")
     assert user is not None and user.username == "Alvin Macharia" and user.role.value == "admin"
     assert main(["create-user", "--username", "Alvin Macharia", "--email", "other@example.com",
                  "--password", STRONG, "--data-dir", str(tmp_path / "data")]) == 1
