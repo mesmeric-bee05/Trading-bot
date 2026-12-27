@@ -4,7 +4,7 @@
 
 ## Test suite
 
-144 tests run with `.venv/bin/python -m pytest` (about 10 seconds):
+152 tests run with `.venv/bin/python -m pytest` (about 12 seconds):
 
 - **Risk engine** (26 tests): every reason code, fail-closed on missing/stale data, reduce-only exceptions for loss limits, kill switch precedence and persistence, corrupt-file fail-closed, shadow mode, multi-failure reporting.
 - **Order management**: risk gate, idempotency, timeout → UNKNOWN → query-only resolution (no blind retry), duplicate-fill guard, maker/taker limit fills, cancel, post-only rejection, reconciliation drift.
@@ -12,7 +12,7 @@
 - **Validation**: walk-forward windows and trial count, insufficient data error, sensitivity bounds, trial registry round-trip, gate promote/reject, allocator weights/caps/correlations.
 - **Paper runtime**: shared path end-to-end with reconciliation and audit chain; kill switch halts all orders; policy rejections recorded; stale data blocks.
 - **Security**: encryption round-trip/tenant isolation/wrong key, permission validator (10 negative cases), audit tamper detection, Merkle inclusion proofs, redaction filter, RBAC, password hashing.
-- **API**: login success/failure/uniform errors, token checks, connection onboarding and masking, withdrawal permission rejection, cross-tenant isolation, role checks, policy validation, per-tenant kill switch, audit chain and tenant filter, simulated backtest endpoint, login rate limit, security headers.
+- **API**: login success/failure/uniform errors, sign-up validation and duplicate checks, login by email, persistent accounts, token checks, connection onboarding and masking, sealed passphrase, sandboxed verify call, withdrawal permission rejection, cross-tenant isolation, role checks, policy validation, per-tenant kill switch, audit chain and tenant filter, simulated backtest endpoint, paper trading endpoint, 10-market scan endpoint, assistant status/test, login rate limit, security headers.
 
 Run one file at a time while developing: `.venv/bin/python -m pytest tests/test_risk.py`.
 

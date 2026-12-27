@@ -78,6 +78,7 @@ class CcxtConnector(ExchangeConnector):
             "secret": self._api_secret,
             "password": self._password or "",
             "enableRateLimit": True,
+            "timeout": 15000,
             "options": {"defaultType": self._market_type},
         })
         if self._sandbox:

@@ -17,7 +17,7 @@ This repository implements the engineering core described in the two source blue
 - **Strategies**: buy-and-hold benchmark, `regime_trend` (trend following with a long-term trend filter, volatility-scaled size and an ATR stop), volatility-targeted trend, mean reversion, and Avellaneda–Stoikov market making.
 - **Security**: AES-256-GCM envelope encryption per tenant, API-key permission validator that rejects withdrawal/transfer rights, tamper-evident hash-chained audit log with Merkle proofs, secret redaction in logs, RBAC, rate limiting, tenant isolation.
 - **Control-plane API** (FastAPI) for connections, risk policy, kill switch, audit, and backtests.
-- **Dashboard** at `/`: sign in, run a backtest on real or simulated data (1h, 4h or 1d bars, up to 5000 bars), see the equity curve and metrics, download the report as CSV, ask the AI assistant to explain the numbers, view risk limits, use the kill switch, and read the audit trail.
+- **Dashboard** at `/`: create an account or sign in, run a backtest on real or simulated data (1h, 4h or 1d bars, up to 5000 bars), run **paper trading** through the real risk/order path, **test all 10 markets** with the full promotion gate, add **OKX demo keys** and verify the order cycle, see the **AI assistant** status, view risk limits, use the kill switch, and read the audit trail. Download any backtest report as CSV.
 - **AI assistant**: built-in plain-language explanations with no key; optional hosted language model when `BREEZY_LLM_API_KEY` is set. It only explains; it never trades or gives investment advice.
 - **Real market data**: free public candles from OKX, Kraken, Coinbase, or Binance via ccxt, with no API key. You can also save them as CSV for repeatable backtests.
 - **Live adapter check**: `breezy verify-adapter` tests the ccxt adapter against a real venue (public checks) and can run a safe testnet order cycle when testnet keys are given.
@@ -61,15 +61,28 @@ The script does these steps on the first run only:
 3. Prints the dashboard address, username, and password.
 
 Open the dashboard address in your browser (default: `http://127.0.0.1:8000/`).
-Sign in with the printed credentials. The dashboard lets you:
+Sign in with the printed credentials, or click **Create account** to make your own
+account (name, email, password). The dashboard lets you:
 
+- **create an account** (each account gets a private workspace with its own keys, risk limits and audit trail);
 - run a backtest on real market data (public exchange candles) or simulated data;
 - choose 1-hour, 4-hour or daily bars, up to 5000 bars (2500 daily bars is about 6.8 years);
 - download the result as a CSV report (summary, trades, equity curve);
-- ask the AI assistant to explain the numbers or the last result;
-- see the equity curve and key numbers;
+- **run paper trading** on the same order path as the live engine and see fills, equity, risk rejections and reconciliation;
+- **test all 10 markets** (BTC, ETH, SOL, XRP, DOGE, ADA, AVAX, LINK, LTC, DOT) with a full backtest and promotion gate;
+- **add OKX demo (testnet) keys** and press **Verify on demo** to check the order cycle from the browser;
+- ask the AI assistant to explain the numbers or the last result; **Test hosted AI** shows whether the hosted model is active;
 - check the risk limits and turn the kill switch on or off;
 - read the audit trail.
+
+Passwords are stored only as salted hashes in `data/users.json` (never in git).
+An administrator can also create an account from the terminal:
+
+```bash
+.venv/bin/breezy create-user --username "Full Name" --email you@example.com --data-dir data
+```
+
+The command asks for the password without echoing it.
 
 To use a different port: `PORT=8080 bash scripts/run_local.sh` (Windows:
 `$env:PORT=8080` before running the PowerShell script). To stop the server,
@@ -228,6 +241,9 @@ Test the connection from the terminal:
 `mode: llm` means the hosted model answered; `mode: builtin_fallback` means
 the provider call failed and the built-in answer was used (the command prints
 the provider error). Restart `breezy serve` after you change `.env.local`.
+The dashboard shows the same state in its **Hosted AI** card (provider, model,
+endpoint) and has a **Test hosted AI** button. The BytePlus account still has
+to activate a model in the ModelArk console before `mode: llm` is possible.
 
 `BREEZY_LLM_API_KEY` always stays on the server and is never sent to the
 browser. Only the question and a small summary of the last backtest result are
@@ -246,7 +262,9 @@ export BREEZY_USERS="admin:tenant-demo:admin:change-me-now-123"
 
 Then open `http://127.0.0.1:8000/` for the dashboard, or
 `http://127.0.0.1:8000/docs` for API docs. Log in with the username and password
-from `BREEZY_USERS`.
+from `BREEZY_USERS`, or use **Create account** on the page. Accounts created in
+the dashboard are saved in `<data dir>/users.json` and survive a restart.
+`BREEZY_USERS` is only the bootstrap admin; remove it in production.
 
 ## Project layout
 
@@ -267,8 +285,8 @@ src/breezy_bot/
   security/                   Encryption, audit trail, redaction, RBAC
   observability.py            Prometheus text metrics, JSON logs
   runtime.py                  Paper-trading engine (shared risk/OMS path)
-  api/                        FastAPI control plane, auth, tenant-scoped service, dashboard page, assistant
-  cli.py                      backtest / validate / assistant / paper / fetch-data / verify-adapter / serve
+  api/                        FastAPI control plane, auth + user store, tenant-scoped service, dashboard page, assistant
+  cli.py                      backtest / validate / assistant / paper / fetch-data / verify-adapter / serve / create-user
 scripts/                      run_local.sh and run_local.ps1 for local start
 tests/                        Unit, property-style, integration, API, and market-data tests
 docs/                         Architecture, research, security, validation, runbook, roadmap
@@ -280,15 +298,16 @@ docs/                         Architecture, research, security, validation, runb
 | --- | --- |
 | Risk engine, OMS, kill switch, reconciliation | Implemented and tested |
 | Backtester, metrics, DSR/PSR/PBO, walk-forward, promotion gate | Implemented and tested |
-| Paper trading runtime | Implemented; demo run over synthetic data passes reconciliation and audit checks |
-| Control-plane API | Implemented and tested (auth, tenant isolation, RBAC, rate limits) |
-| Dashboard | Implemented at `/`; checked in a browser with a live-data backtest, risk limits, and audit trail. Kill-switch actions are tested at the API level |
+| Paper trading runtime | Implemented; demo run over synthetic data passes reconciliation and audit checks. Dashboard page runs the same engine on real or simulated data |
+| Accounts and sign-in | Self-service sign-up and login by username or email; salted PBKDF2 hashes in `data/users.json`; each account gets a private workspace. Tested at the API level and the sign-up form was checked in a browser |
+| Control-plane API | Implemented and tested (auth, sign-up, tenant isolation, RBAC, rate limits, paper runs, 10-market scan, encrypted connection keys) |
+| Dashboard | Implemented at `/`: Backtest, Paper trading, All 10 markets, Broker & AI, Risk & audit. Checked in a browser with login, paper trading on real data, AI status/test and the audit trail. The 10-market scan was verified through the API against the same results in `docs/RESULTS.md` |
 | Real market data | Implemented via ccxt public endpoints (OKX, Kraken, Coinbase, Binance). Verified with 2500 OKX BTC/USDT 1h candles; quality check passed |
-| Live exchange trading | **Not enabled.** Public adapter checks pass on OKX and Kraken. The testnet order cycle is not yet verified (needs testnet keys). Live trading stays off |
+| Live exchange trading | **Not enabled.** Public and sandbox adapter checks pass on OKX. You can now add OKX demo keys in the dashboard (**Broker & AI**) and press **Verify on demo**. The order cycle is still not verified because no demo keys have been supplied. Live trading stays off |
 | Strategies | Deterministic research baselines. `regime_trend` beats `vol_trend` on 6.8 years of daily OKX data and reaches 8 of 9 gate checks on BTC/USDT (DSR still fails). All 10 tested daily markets get `REJECT`; see [docs/RESULTS.md](docs/RESULTS.md). This is expected and correct |
 | Report CSV | Implemented in the dashboard and the CLI (`--report-csv`); tested |
-| AI assistant | Built-in explanations and optional hosted model; tested. BytePlus key is connected in `.env.local`; the account still needs an activated model before `mode: llm` works |
-| Testnet order-cycle check | Public and sandbox checks pass on OKX. The authenticated order cycle still needs your OKX demo keys; steps in [docs/TESTNET.md](docs/TESTNET.md) |
+| AI assistant | Built-in explanations and optional hosted model; tested. BytePlus key is valid in `.env.local` and shown as configured in the dashboard, but every model returns `ModelNotOpen`: the BytePlus account still needs an activated model before `mode: llm` works. The assistant falls back to built-in answers and shows the error |
+| Testnet order-cycle check | Public and sandbox checks pass on OKX. The authenticated order cycle still needs OKX demo keys; add them in the dashboard or follow [docs/TESTNET.md](docs/TESTNET.md). The dashboard also runs the check and shows each result |
 | Multi-tenant billing, institutional HFT stack | Not built. See [docs/ROADMAP.md](docs/ROADMAP.md) |
 | Legal/regulatory | Not settled. A licence review is a gate before any paying user. See [docs/RESEARCH.md](docs/RESEARCH.md) |
 

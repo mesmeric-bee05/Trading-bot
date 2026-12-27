@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import json
 import statistics
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
 from ..core import Candle, ZERO, canonical_json, sha256_hex, utcnow
+from ..marketdata import data_fingerprint
 from ..strategy import make_strategy
 from .engine import BacktestConfig, BacktestResult, run_backtest
 from .metrics import series_metrics
@@ -157,6 +159,9 @@ def parameter_sensitivity(
 # --------------------------------------------------------------------------
 # Trial registry (every trial is logged, not just the winner)
 # --------------------------------------------------------------------------
+_REGISTRY_LOCK = threading.Lock()
+
+
 class TrialRegistry:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
@@ -170,8 +175,9 @@ class TrialRegistry:
             "strategy": strategy, "params": params, "data_hash": data_hash,
             "sharpe_per_period": sharpe_per_period, "metrics": metrics, "tag": tag,
         }
-        with self.path.open("a", encoding="utf-8") as fh:
-            fh.write(canonical_json(entry) + "\n")
+        with _REGISTRY_LOCK:
+            with self.path.open("a", encoding="utf-8") as fh:
+                fh.write(canonical_json(entry) + "\n")
         return entry
 
     def all(self) -> list[dict[str, Any]]:
@@ -282,3 +288,68 @@ class PromotionGate:
 
         passed = all(c.passed for c in checks)
         return GateResult(passed=passed, verdict="PROMOTE" if passed else "REJECT", checks=checks)
+
+
+# --------------------------------------------------------------------------
+# Full validation run (shared by the CLI and the dashboard)
+# --------------------------------------------------------------------------
+def run_promotion_validation(
+    strategy_name: str,
+    candles: list[Candle],
+    param_grid: list[dict[str, Any]],
+    sensitivity_grid: list[dict[str, Any]],
+    *,
+    config: Optional[BacktestConfig] = None,
+    train_bars: int = 500,
+    test_bars: int = 250,
+    purge_bars: int = 24,
+    min_trades: Optional[int] = None,
+    registry: Optional[TrialRegistry] = None,
+    registry_tag: str = "walk_forward",
+) -> dict[str, Any]:
+    """Walk-forward, sensitivity, stressed costs, PSR/DSR and the promotion gate.
+
+    The deflated Sharpe uses the trials of this run only, so a later run on a
+    different data set cannot change this result.
+    """
+    config = config or BacktestConfig()
+    grid = param_grid or [{}]
+    wf = walk_forward(
+        strategy_name, candles, grid, config=config,
+        train_bars=train_bars, test_bars=test_bars, purge_bars=purge_bars,
+    )
+    sens = parameter_sensitivity(strategy_name, candles, sensitivity_grid, config=config)
+    best_window_params = max(wf.windows, key=lambda w: w.is_sharpe).params
+    stressed = run_backtest(make_strategy(strategy_name, best_window_params), candles,
+                            config.stressed_costs())
+    fingerprint = data_fingerprint(candles)
+    if registry is not None:
+        for w in wf.windows:
+            per_period = float(w.oos_metrics["sharpe"]) / (config.periods_per_year ** 0.5)
+            registry.record(strategy=strategy_name, params=w.params,
+                            data_hash=fingerprint, sharpe_per_period=per_period,
+                            metrics={
+                                "oos_sharpe": w.oos_metrics["sharpe"],
+                                "oos_return": w.oos_metrics["total_return"],
+                            }, tag=registry_tag)
+    trial_sharpes = [
+        float(w.oos_metrics["sharpe"]) / (config.periods_per_year ** 0.5)
+        for w in wf.windows
+    ]
+    gate = PromotionGate(GateThresholds(
+        min_trades=min_trades if min_trades is not None else 20,
+    ))
+    result = gate.evaluate(
+        wf=wf, sensitivity=sens, stressed=stressed,
+        returns=wf.oos_returns, trade_count=int(wf.oos_metrics.get("total_trades", 0)),
+        trial_sharpes=trial_sharpes,
+    )
+    psr = probabilistic_sharpe_ratio(wf.oos_returns)
+    dsr = deflated_sharpe_ratio(wf.oos_returns, trial_sharpes=trial_sharpes)
+    return {
+        "strategy": strategy_name, "fingerprint": fingerprint,
+        "walk_forward": wf, "sensitivity": sens, "stressed": stressed,
+        "gate": result, "verdict": result.verdict, "passed": result.passed,
+        "psr": psr, "dsr": dsr, "trial_sharpes": trial_sharpes,
+        "train_bars": train_bars, "test_bars": test_bars, "purge_bars": purge_bars,
+    }

@@ -232,6 +232,19 @@ breezy validate --strategy regime_trend --csv data/market/okx_BTCUSDT_1d.csv \
   --symbol BTC/USDT --interval 1d
 ```
 
+### 2.2 Trying for 9 of 9: the gate stays honest
+
+The only failing check on BTC is the deflated Sharpe ratio (DSR). We did **not**
+lower any threshold, drop a check, or select a friendlier trial set to make it
+pass.
+
+How far away is it? The current run deflates with 6 walk-forward trials and
+gives DSR 0.2867. If every in-sample parameter fit is counted as a trial (the
+actual number of choices the walk-forward made is 54), the penalty is larger:
+DSR 0.0161 with SR0 0.1021 instead of 0.0660. So the current 0.2867 is already
+the generous reading. Reaching 0.90 needs a stronger, more repeatable edge on
+unseen data, not a looser check. The verdict stays **REJECT (8 of 9)**.
+
 ## 3. More symbols (10 daily markets)
 
 The same strategy and protocol were run on nine more OKX daily markets. Data:
@@ -311,8 +324,11 @@ still needs your OKX demo-trading keys.
 The same public checks passed on Kraken. A code review found and fixed two
 bugs in the adapter: cancel and order lookup did not pass the trading symbol,
 which ccxt needs. The order path is now unit-tested against a fake venue
-client, but it has **not** run on a real testnet. To test it, create testnet
-keys and run:
+client, but it has **not** run on a real testnet. You can now add OKX demo keys
+in the dashboard (**Broker & AI → Save key securely**, then **Verify on demo**).
+The keys are encrypted on the server and only read/trade permissions are
+accepted; the dashboard shows each check and its result. The terminal path
+still works: create testnet keys and run:
 
 ```bash
 export BREEZY_TESTNET_API_KEY="..."
@@ -355,7 +371,65 @@ the provider error. The assistant only explains; it never trades and never
 gives investment advice. Only the question and a small safe summary of the
 last backtest go to the model. The key never goes to the browser.
 
-## 7. What would need to happen before real money
+The dashboard now has a **Hosted AI** card and a **Test hosted AI** button. On
+the live server they show `BytePlus ModelArk · deepseek-v4-1-flash-261214` as
+configured, and the test returns `builtin_fallback` with the `ModelNotOpen`
+message above. This was checked in a browser. Hosted AI cannot be switched on
+from inside the dashboard: the model must be activated in the BytePlus ModelArk
+console first. All tested chat models on that account returned `ModelNotOpen`.
+
+## 7. Dashboard: accounts, paper trading and the 10-market test
+
+### Accounts
+
+- The dashboard has a **Create account** form (name, email, password). Each
+  new account gets its own private workspace (tenant) with its own risk limits,
+  connections and audit trail.
+- Login works with either the name or the email, in any letter case.
+- Passwords are stored only as salted PBKDF2 hashes in `data/users.json` (not
+  committed). The sign-up form was checked in a browser, including the
+  duplicate-account error. Account creation, persistence and login were also
+  tested at the API level.
+- `BREEZY_USERS` in `.env.local` stays as the bootstrap admin.
+  `breezy create-user` can also add an account from the terminal.
+
+### Paper trading page
+
+Re-run on real OKX daily candles, BTC/USDT, 2500 bars, starting cash 10,000:
+
+| Measure | Value |
+| --- | --- |
+| Ending equity | $17,332.24 |
+| Total return | +73.32% |
+| Realised P&L | $7,507.02 |
+| Fees paid | $174.78 |
+| Fills | 69 |
+| Risk rejections | 0 |
+| Reconciliation | OK |
+| Audit chain | intact |
+
+The full-period backtest in section 2 shows +77.42% and 38 trades. The small
+difference is expected: the paper venue fills at the bar close, the backtest
+fills at the next bar's open, and 69 fills are entries plus exits. Both use the
+same risk engine and order manager; only the venue and fill model differ.
+
+### All 10 markets
+
+The **All 10 markets** page runs a full backtest and the complete promotion gate
+on each of the 10 allowed markets (from saved CSV files, or free public candles
+when no file is present). The live server completed all 10 in 32.6 seconds and
+reproduced the table in section 3 exactly: BTC 8/9, ETH 6/9, SOL 7/9, XRP 5/9,
+DOGE 5/9, ADA 5/9, AVAX 5/9, LINK 7/9, LTC 4/9, DOT 4/9. All 10 verdicts are
+**REJECT**. Each dashboard scan also records its walk-forward trials in
+`data/trials.jsonl` with tag `dashboard_scan`.
+
+### Browser check
+
+A browser check on the live server covered: login as the new account, switching
+tabs, a paper-trading run on real data, the Hosted AI status and test, and the
+duplicate-account message on sign-up. There were no console errors.
+
+## 8. What would need to happen before real money
 
 1. Verify the adapter order cycle on a testnet (`verify-adapter --sandbox`).
    Step-by-step key creation is in [TESTNET.md](TESTNET.md).

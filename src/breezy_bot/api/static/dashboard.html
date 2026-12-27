@@ -77,7 +77,7 @@
     padding: 24px;
   }
   .login-card {
-    width: min(420px, 100%);
+    width: min(440px, 100%);
     background: rgba(18,26,36,.92);
     border: 1px solid var(--line);
     border-radius: 18px;
@@ -92,18 +92,21 @@
     color: #06131c; font-weight: 800; font-size: 18px;
   }
   .brand h1 { font-size: 19px; margin: 0; letter-spacing: -.01em; }
-  .login-card p.sub { color: var(--muted); font-size: 13px; margin: 6px 0 20px; line-height: 1.5; }
+  .login-card p.sub { color: var(--muted); font-size: 13px; margin: 6px 0 18px; line-height: 1.5; }
   .login-card .field { margin-bottom: 14px; }
-  .login-card button { width: 100%; margin-top: 6px; }
+  .login-card button[type="submit"] { width: 100%; margin-top: 6px; }
+  .auth-tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+  .auth-tab { flex: 1; }
+  .auth-tab.active { border-color: rgba(45,212,167,.55); color: #7ff0d0; background: rgba(45,212,167,.1); }
 
   /* Shell */
-  #app-view { max-width: 1240px; margin: 0 auto; padding: 22px 22px 60px; }
+  #app-view { max-width: 1260px; margin: 0 auto; padding: 22px 22px 60px; }
   header.top {
     display: flex; align-items: center; justify-content: space-between;
-    gap: 16px; padding: 10px 0 20px; flex-wrap: wrap;
+    gap: 16px; padding: 10px 0 16px; flex-wrap: wrap;
   }
   header.top .brand h1 { font-size: 18px; }
-  .who { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
+  .who { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; flex-wrap: wrap; }
   .pill {
     display: inline-flex; align-items: center; gap: 6px;
     font-size: 12px; padding: 4px 10px; border-radius: 999px;
@@ -113,6 +116,10 @@
   .pill.ok { color: #7ff0d0; border-color: rgba(45,212,167,.4); background: rgba(45,212,167,.08); }
   .pill.bad { color: #ffb3b3; border-color: rgba(255,107,107,.45); background: rgba(255,107,107,.08); }
   .pill.warn { color: #ffd7a1; border-color: rgba(255,180,84,.45); background: rgba(255,180,84,.08); }
+
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .tab-btn { font-size: 13px; padding: 8px 14px; }
+  .tab-btn.active { border-color: rgba(45,212,167,.55); color: #7ff0d0; background: rgba(45,212,167,.1); font-weight: 600; }
 
   .banner {
     border: 1px solid var(--line);
@@ -124,15 +131,17 @@
     line-height: 1.5;
     margin-bottom: 18px;
   }
-  .grid { display: grid; gap: 16px; }
   .card {
     background: rgba(18,26,36,.92);
     border: 1px solid var(--line);
     border-radius: var(--radius);
     padding: 18px;
   }
+  .card + .card { margin-top: 16px; }
   .card h2 { margin: 0 0 4px; font-size: 14px; letter-spacing: .01em; }
+  .card h3 { margin: 0 0 4px; font-size: 13px; letter-spacing: .01em; }
   .card p.hint { margin: 0 0 14px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .card p.hint code, .banner code { color: #b9c9dc; }
 
   .controls {
     display: grid;
@@ -171,16 +180,22 @@
 
   .kv { display: grid; grid-template-columns: 1fr auto; gap: 8px 14px; font-size: 13px; }
   .kv .k { color: var(--muted); }
-  .kv .v { font-variant-numeric: tabular-nums; }
+  .kv .v { font-variant-numeric: tabular-nums; text-align: right; }
 
   .row-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   .row-actions input { flex: 1 1 160px; }
 
   table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  th { text-align: left; color: var(--muted); font-weight: 500; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  th { text-align: left; color: var(--muted); font-weight: 500; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
   td { padding: 7px 8px; border-bottom: 1px solid rgba(36,50,68,.6); vertical-align: top; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   td.mono { font-family: var(--mono); font-size: 11.5px; color: #b9c9dc; }
   .audit-scroll { max-height: 250px; overflow: auto; }
+  .table-scroll { overflow-x: auto; }
+  .muted { color: var(--muted); }
+  .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 640px) { .form-grid { grid-template-columns: 1fr; } }
+  .form-grid .full { grid-column: 1 / -1; }
 
   .toast {
     position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
@@ -189,6 +204,7 @@
     box-shadow: 0 12px 32px rgba(0,0,0,.45);
     opacity: 0; pointer-events: none; transition: opacity .2s ease;
     max-width: min(560px, 92vw); text-align: center;
+    z-index: 50;
   }
   .toast.show { opacity: 1; }
   .toast.err { border-color: rgba(255,107,107,.5); }
@@ -204,21 +220,49 @@
 <body>
 
 <section id="login-view">
-  <form class="login-card" id="login-form" autocomplete="off">
+  <div class="login-card">
     <div class="brand">
       <div class="logo">B</div>
       <h1>Breezy Trading Bot</h1>
     </div>
-    <p class="sub">Sign in to the control plane. Use the username and password printed by the local run script.</p>
-    <label class="field">Username
-      <input id="login-user" name="username" autocomplete="username" required maxlength="64">
-    </label>
-    <label class="field">Password
-      <input id="login-pass" name="password" type="password" autocomplete="current-password" required maxlength="256">
-    </label>
-    <button class="primary" type="submit" id="login-btn">Sign in</button>
-    <p class="sub" id="login-msg" style="margin:14px 0 0; color:#ffb3b3;"></p>
-  </form>
+    <p class="sub">Research and paper-trading control panel. Sign in, or create a free account.
+      Each account gets its own private workspace.</p>
+    <div class="auth-tabs">
+      <button type="button" class="auth-tab active" data-auth="signin">Sign in</button>
+      <button type="button" class="auth-tab" data-auth="signup">Create account</button>
+    </div>
+
+    <form id="login-form" autocomplete="on">
+      <label class="field">Username or email
+        <input id="login-user" name="username" autocomplete="username" required maxlength="254">
+      </label>
+      <label class="field">Password
+        <input id="login-pass" name="password" type="password" autocomplete="current-password" required maxlength="256">
+      </label>
+      <button class="primary" type="submit" id="login-btn">Sign in</button>
+      <p class="sub" id="login-msg" style="margin:14px 0 0; color:#ffb3b3;"></p>
+    </form>
+
+    <form id="register-form" class="hidden" autocomplete="on">
+      <label class="field">Full name or username
+        <input id="reg-name" autocomplete="name" required maxlength="64" placeholder="Example: Alvin Macharia">
+      </label>
+      <label class="field">Email
+        <input id="reg-email" type="email" autocomplete="email" required maxlength="254" placeholder="you@example.com">
+      </label>
+      <label class="field">Password (10+ characters, with a letter and a number)
+        <input id="reg-pass" type="password" autocomplete="new-password" required maxlength="256">
+      </label>
+      <label class="field">Confirm password
+        <input id="reg-pass2" type="password" autocomplete="new-password" required maxlength="256">
+      </label>
+      <button class="primary" type="submit" id="reg-btn">Create account</button>
+      <p class="sub" id="reg-msg" style="margin:14px 0 0; color:#ffb3b3;"></p>
+    </form>
+
+    <p class="sub" style="margin:16px 0 0; font-size:12px;">Passwords are stored only as salted hashes.
+      API keys are encrypted on the server and never shown again. Live trading is off.</p>
+  </div>
 </section>
 
 <main id="app-view" class="hidden">
@@ -237,113 +281,339 @@
 
   <div class="banner">
     <strong>Research tool, not investment advice.</strong> A backtest is a test on past data, not a forecast.
-    Nothing here guarantees profit. Live trading is not enabled. The strategies are research baselines;
-    the promotion gate rejects most of them.
+    Nothing here guarantees profit. Live trading is not enabled. Paper trading uses a simulated venue.
   </div>
 
-  <section class="card">
-    <h2>Run a backtest</h2>
-    <p class="hint">Pick a strategy and a data source. Real market data comes from free public exchange candles and needs no API key.</p>
-    <form id="bt-form" class="controls">
-      <label class="field">Strategy
-        <select id="bt-strategy"></select>
-      </label>
-      <label class="field">Data source
-        <select id="bt-source">
-          <option value="live">Real market data</option>
-          <option value="synthetic">Simulated data</option>
-        </select>
-      </label>
-      <label class="field">Venue
-        <select id="bt-venue">
-          <option value="okx">OKX</option>
-          <option value="kraken">Kraken</option>
-          <option value="coinbase">Coinbase</option>
-          <option value="binance">Binance</option>
-        </select>
-      </label>
-      <label class="field">Symbol
-        <select id="bt-symbol">
-          <option value="BTC/USDT">BTC/USDT</option>
-          <option value="ETH/USDT">ETH/USDT</option>
-        </select>
-      </label>
-      <label class="field">Bar size
-        <select id="bt-interval">
-          <option value="1h">1 hour</option>
-          <option value="4h">4 hours</option>
-          <option value="1d">1 day</option>
-        </select>
-      </label>
-      <label class="field">Bars (max 5000; 2500 days ≈ 6.8 years)
-        <input id="bt-bars" type="number" min="300" max="5000" step="100" value="1500">
-      </label>
-      <div class="actions">
-        <button class="primary" type="submit" id="bt-run" style="width:100%;">Run backtest</button>
-      </div>
-    </form>
-    <p class="hint" id="bt-status" style="margin:12px 0 0;"></p>
-  </section>
+  <nav class="tabs" id="app-tabs">
+    <button type="button" class="tab-btn active" data-tab="research">Backtest</button>
+    <button type="button" class="tab-btn" data-tab="paper">Paper trading</button>
+    <button type="button" class="tab-btn" data-tab="markets">All 10 markets</button>
+    <button type="button" class="tab-btn" data-tab="broker">Broker &amp; AI</button>
+    <button type="button" class="tab-btn" data-tab="risk">Risk &amp; audit</button>
+  </nav>
 
-  <section class="card" id="bt-result-card" style="margin-top:16px;">
-    <div style="display:flex; justify-content:space-between; align-items:baseline; gap:10px; flex-wrap:wrap;">
-      <h2 id="bt-title">Results</h2>
-      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-        <span id="bt-source-pill" class="pill"></span>
-        <button id="bt-csv" type="button" disabled>Download report (CSV)</button>
-      </div>
-    </div>
-    <p class="hint" id="bt-sub">Run a backtest to see the equity curve and metrics.</p>
-    <div class="metrics" id="metric-grid"></div>
-    <div class="chart-wrap">
-      <canvas id="equity-chart" aria-label="Equity curve"></canvas>
-    </div>
-    <p class="hint" id="bt-note" style="margin:12px 0 0;"></p>
-  </section>
-
-  <section class="card" style="margin-top:16px;">
-    <h2>AI assistant</h2>
-    <p class="hint">Ask about the numbers, the risk rules, the testnet steps, or the last result.
-      Answers explain the tool only; they are not trading advice. Without a model key it uses
-      built-in explanations. If the server has <code>BREEZY_LLM_API_KEY</code> set, it uses a hosted
-      language model instead.</p>
-    <div class="row-actions" style="margin-top:0;">
-      <input id="asst-q" maxlength="1000" placeholder="Example: Explain the last result in plain words">
-      <button class="primary" id="asst-ask" type="button">Ask</button>
-    </div>
-    <p class="hint" id="asst-status" style="margin:10px 0 0;"></p>
-    <div id="asst-answer" style="white-space:pre-wrap; font-size:13.5px; line-height:1.6; margin-top:10px;"></div>
-  </section>
-
-  <div class="two-col">
+  <!-- ============ BACKTEST ============ -->
+  <div class="tab-panel" data-panel="research">
     <section class="card">
-      <h2>Risk limits</h2>
-      <p class="hint">The fail-closed risk engine checks every order against these limits.</p>
-      <div class="kv" id="policy-kv"></div>
+      <h2>Run a backtest</h2>
+      <p class="hint">Pick a strategy and a data source. Real market data comes from free public exchange candles and needs no API key. The risk limits in your workspace apply to every order.</p>
+      <form id="bt-form" class="controls">
+        <label class="field">Strategy
+          <select id="bt-strategy"></select>
+        </label>
+        <label class="field">Data source
+          <select id="bt-source">
+            <option value="live">Real market data</option>
+            <option value="synthetic">Simulated data</option>
+          </select>
+        </label>
+        <label class="field">Venue
+          <select id="bt-venue">
+            <option value="okx">OKX</option>
+            <option value="kraken">Kraken</option>
+            <option value="coinbase">Coinbase</option>
+            <option value="binance">Binance</option>
+          </select>
+        </label>
+        <label class="field">Market
+          <select id="bt-symbol"></select>
+        </label>
+        <label class="field">Bar size
+          <select id="bt-interval">
+            <option value="1h">1 hour</option>
+            <option value="4h">4 hours</option>
+            <option value="1d" selected>1 day</option>
+          </select>
+        </label>
+        <label class="field">Bars (max 5000; 2500 days ≈ 6.8 years)
+          <input id="bt-bars" type="number" min="300" max="5000" step="100" value="2500">
+        </label>
+        <div class="actions">
+          <button class="primary" type="submit" id="bt-run" style="width:100%;">Run backtest</button>
+        </div>
+      </form>
+      <p class="hint" id="bt-status" style="margin:12px 0 0;"></p>
+    </section>
+
+    <section class="card" id="bt-result-card">
+      <div style="display:flex; justify-content:space-between; align-items:baseline; gap:10px; flex-wrap:wrap;">
+        <h2 id="bt-title">Results</h2>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span id="bt-source-pill" class="pill"></span>
+          <button id="bt-csv" type="button" disabled>Download report (CSV)</button>
+        </div>
+      </div>
+      <p class="hint" id="bt-sub">Run a backtest to see the equity curve and metrics.</p>
+      <div class="metrics" id="metric-grid"></div>
+      <div class="chart-wrap">
+        <canvas id="equity-chart" aria-label="Equity curve"></canvas>
+      </div>
+      <p class="hint" id="bt-note" style="margin:12px 0 0;"></p>
     </section>
 
     <section class="card">
-      <h2>Kill switch</h2>
-      <p class="hint">When on, every new order is blocked. Triggering is for traders and admins; reset is admin only.</p>
-      <div class="kv" id="kill-kv"></div>
-      <div class="row-actions">
-        <input id="kill-reason" maxlength="300" placeholder="Reason (required to trigger)">
-        <button class="danger" id="kill-trigger" type="button">Trigger</button>
-        <button id="kill-reset" type="button">Reset</button>
+      <h2>AI assistant</h2>
+      <p class="hint">Ask about the numbers, the risk rules, the testnet steps, or the last result.
+        Answers explain the tool only; they are not trading advice. Without an active hosted model it uses built-in explanations.</p>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px;">
+        <span class="pill" data-ai-status>Checking AI…</span>
+        <button type="button" data-ai-test-btn>Test hosted AI</button>
+      </div>
+      <div class="row-actions" style="margin-top:0;">
+        <input id="asst-q" maxlength="1000" placeholder="Example: Explain the last result in plain words">
+        <button class="primary" id="asst-ask" type="button">Ask</button>
+      </div>
+      <p class="hint" id="asst-status" style="margin:10px 0 0;"></p>
+      <div id="asst-answer" style="white-space:pre-wrap; font-size:13.5px; line-height:1.6; margin-top:10px;"></div>
+    </section>
+  </div>
+
+  <!-- ============ PAPER TRADING ============ -->
+  <div class="tab-panel hidden" data-panel="paper">
+    <section class="card">
+      <h2>Paper trading</h2>
+      <p class="hint">Runs the full order path (risk engine → order manager → simulated venue) on real or simulated candles.
+        Every order is checked against your risk limits. Fills are simulated with spread, fees and slippage.
+        A paper result is a simulation, not a forecast.</p>
+      <form id="paper-form" class="controls">
+        <label class="field">Strategy
+          <select id="paper-strategy"></select>
+        </label>
+        <label class="field">Data source
+          <select id="paper-source">
+            <option value="live">Real market data</option>
+            <option value="synthetic">Simulated data</option>
+          </select>
+        </label>
+        <label class="field">Venue
+          <select id="paper-venue">
+            <option value="okx">OKX</option>
+            <option value="kraken">Kraken</option>
+            <option value="coinbase">Coinbase</option>
+            <option value="binance">Binance</option>
+          </select>
+        </label>
+        <label class="field">Market
+          <select id="paper-symbol"></select>
+        </label>
+        <label class="field">Bar size
+          <select id="paper-interval">
+            <option value="1h">1 hour</option>
+            <option value="4h">4 hours</option>
+            <option value="1d" selected>1 day</option>
+          </select>
+        </label>
+        <label class="field">Bars
+          <input id="paper-bars" type="number" min="300" max="5000" step="100" value="1500">
+        </label>
+        <label class="field">Starting cash (USDT)
+          <input id="paper-cash" type="number" min="100" max="10000000" step="100" value="10000">
+        </label>
+        <div class="actions">
+          <button class="primary" type="submit" id="paper-run" style="width:100%;">Run paper trading</button>
+        </div>
+      </form>
+      <p class="hint" id="paper-status" style="margin:12px 0 0;"></p>
+    </section>
+
+    <section class="card">
+      <div style="display:flex; justify-content:space-between; align-items:baseline; gap:10px; flex-wrap:wrap;">
+        <h2>Paper trading result</h2>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <span id="paper-recon-pill" class="pill"></span>
+          <span id="paper-audit-pill" class="pill"></span>
+        </div>
+      </div>
+      <p class="hint" id="paper-sub">Run paper trading to see the equity curve, fills and risk rejections.</p>
+      <div class="metrics" id="paper-metrics"></div>
+      <div class="chart-wrap">
+        <canvas id="paper-chart" aria-label="Paper trading equity curve"></canvas>
+      </div>
+      <p class="hint" id="paper-note" style="margin:12px 0 0;"></p>
+
+      <div class="two-col" style="margin-top:12px;">
+        <div>
+          <h3>Risk rejections</h3>
+          <p class="hint">Orders blocked by the fail-closed risk engine. A rejection is protection, not an error.</p>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>Reason</th><th class="num">Count</th></tr></thead>
+              <tbody id="paper-reject-body"></tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <h3>Open positions at the end</h3>
+          <p class="hint">Spot only. Positions are marked at the last bar.</p>
+          <div class="kv" id="paper-positions"></div>
+        </div>
+      </div>
+
+      <h3 style="margin-top:16px;">Fills</h3>
+      <p class="hint" id="paper-fills-hint">Fills show every simulated execution.</p>
+      <div class="audit-scroll table-scroll">
+        <table>
+          <thead><tr><th>Time</th><th>Market</th><th>Side</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Fee</th><th>Liquidity</th></tr></thead>
+          <tbody id="paper-fills-body"></tbody>
+        </table>
       </div>
     </section>
   </div>
 
-  <section class="card" style="margin-top:16px;">
-    <h2>Audit trail</h2>
-    <p class="hint" id="audit-hint">Tamper-evident log of logins, policy changes, kill-switch actions, and orders.</p>
-    <div class="audit-scroll">
-      <table>
-        <thead><tr><th>#</th><th>Time</th><th>Event</th><th>Actor</th><th>Details</th></tr></thead>
-        <tbody id="audit-body"></tbody>
-      </table>
+  <!-- ============ ALL 10 MARKETS ============ -->
+  <div class="tab-panel hidden" data-panel="markets">
+    <section class="card">
+      <h2>Test all 10 markets</h2>
+      <p class="hint">Runs a full-period backtest and the complete promotion gate on each of the 10 allowed markets
+        (BTC, ETH, SOL, XRP, DOGE, ADA, AVAX, LINK, LTC, DOT). It uses saved CSV files when available, otherwise
+        it downloads free public candles. This can take 15 to 60 seconds.</p>
+      <form id="scan-form" class="controls">
+        <label class="field">Strategy
+          <select id="scan-strategy"></select>
+        </label>
+        <label class="field">Data source
+          <select id="scan-venue">
+            <option value="okx">OKX public data</option>
+          </select>
+        </label>
+        <label class="field">Bar size
+          <select id="scan-interval">
+            <option value="1d" selected>1 day</option>
+            <option value="1h">1 hour</option>
+          </select>
+        </label>
+        <label class="field">Bars per market
+          <input id="scan-bars" type="number" min="1000" max="5000" step="100" value="2500">
+        </label>
+        <div class="actions" style="grid-column: span 2;">
+          <button class="primary" type="submit" id="scan-run" style="width:100%;">Run 10-market test</button>
+        </div>
+      </form>
+      <p class="hint" id="scan-status" style="margin:12px 0 0;"></p>
+    </section>
+
+    <section class="card">
+      <h2>Market results</h2>
+      <p class="hint" id="scan-summary">Run the test to see each market's backtest and gate verdict. A gate verdict of
+        REJECT means the strategy did not prove an edge after costs, walk-forward and multiple-testing penalties.</p>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Market</th><th class="num">Bars</th><th class="num">Full return</th><th class="num">Sharpe</th>
+              <th class="num">Max DD</th><th class="num">Trades</th><th class="num">Rejected</th>
+              <th>Gate</th><th>Verdict</th><th class="num">OOS return</th><th class="num">DSR</th><th>Details</th>
+            </tr>
+          </thead>
+          <tbody id="scan-body">
+            <tr><td colspan="12" class="muted">No scan yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="hint" id="scan-note" style="margin:12px 0 0;"></p>
+    </section>
+  </div>
+
+  <!-- ============ BROKER & AI ============ -->
+  <div class="tab-panel hidden" data-panel="broker">
+    <section class="card">
+      <h2>Broker keys (demo / testnet only)</h2>
+      <p class="hint">Add OKX demo-trading keys, or keys for another venue's testnet. Keys are encrypted on the server
+        with your workspace master key and never sent back to the browser. Only <strong>read</strong> and
+        <strong>trade</strong> permissions are accepted; withdrawal or transfer rights are refused. Live trading stays off.</p>
+      <form id="conn-form" class="form-grid">
+        <label class="field">Venue
+          <select id="conn-venue">
+            <option value="okx">OKX (demo trading)</option>
+            <option value="binance">Binance (testnet)</option>
+            <option value="bybit">Bybit (testnet)</option>
+            <option value="kraken">Kraken (demo)</option>
+            <option value="coinbase">Coinbase (sandbox)</option>
+          </select>
+        </label>
+        <label class="field">Label (optional)
+          <input id="conn-label" maxlength="60" placeholder="Example: OKX demo keys">
+        </label>
+        <label class="field">API key
+          <input id="conn-key" maxlength="256" autocomplete="off" required>
+        </label>
+        <label class="field">API secret
+          <input id="conn-secret" type="password" maxlength="256" autocomplete="off" required>
+        </label>
+        <label class="field">Passphrase (OKX keys need this)
+          <input id="conn-passphrase" type="password" maxlength="256" autocomplete="off">
+        </label>
+        <label class="field">Permissions
+          <input value="read, trade (fixed for safety)" disabled>
+        </label>
+        <div class="full" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button class="primary" type="submit" id="conn-save">Save key securely</button>
+          <span class="hint" style="margin:0;">Keys are never logged or shown again.</span>
+        </div>
+      </form>
+      <p class="hint" id="conn-status" style="margin:12px 0 0;"></p>
+
+      <h3 style="margin-top:18px;">Saved keys</h3>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Venue</th><th>Label</th><th>API key</th><th>Permissions</th><th>State</th><th>Actions</th></tr></thead>
+          <tbody id="conn-body"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+        </table>
+      </div>
+      <div id="verify-result" style="margin-top:14px;"></div>
+    </section>
+
+    <section class="card">
+      <h2>Hosted AI</h2>
+      <p class="hint">The assistant uses a hosted language model when the server has a key and an activated model.
+        Otherwise it gives built-in answers. The key stays on the server and is never sent to the browser.</p>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px;">
+        <span class="pill" data-ai-status>Checking AI…</span>
+        <button type="button" data-ai-test-btn>Test hosted AI</button>
+      </div>
+      <p class="hint" id="ai-detail" style="margin:0 0 12px;"></p>
+      <div id="ai-test-result" class="hint" style="white-space:pre-wrap; margin:0;"></div>
+      <div class="banner" style="margin:14px 0 0;">
+        <strong>To activate a BytePlus ModelArk model:</strong> open the ModelArk console, switch on a chat model
+        (for example <code>deepseek-v4-1-flash-261214</code>), restart <code>breezy serve</code> with
+        <code>BREEZY_LLM_API_KEY</code> and <code>BREEZY_LLM_MODEL</code> set, then press “Test hosted AI”.
+        <code>mode: llm</code> means the hosted model answered.
+      </div>
+    </section>
+  </div>
+
+  <!-- ============ RISK & AUDIT ============ -->
+  <div class="tab-panel hidden" data-panel="risk">
+    <div class="two-col" style="margin-top:0;">
+      <section class="card">
+        <h2>Risk limits</h2>
+        <p class="hint">The fail-closed risk engine checks every order against these limits. They apply to backtests, paper trading and the order path.</p>
+        <div class="kv" id="policy-kv"></div>
+      </section>
+
+      <section class="card">
+        <h2>Kill switch</h2>
+        <p class="hint">When on, every new order is blocked. Triggering is for traders and admins; reset is admin only.</p>
+        <div class="kv" id="kill-kv"></div>
+        <div class="row-actions">
+          <input id="kill-reason" maxlength="300" placeholder="Reason (required to trigger)">
+          <button class="danger" id="kill-trigger" type="button">Trigger</button>
+          <button id="kill-reset" type="button">Reset</button>
+        </div>
+      </section>
     </div>
-  </section>
+
+    <section class="card">
+      <h2>Audit trail</h2>
+      <p class="hint" id="audit-hint">Tamper-evident log of logins, account changes, key changes, policy changes, kill-switch actions, and paper orders.</p>
+      <div class="audit-scroll">
+        <table>
+          <thead><tr><th>#</th><th>Time</th><th>Event</th><th>Actor</th><th>Details</th></tr></thead>
+          <tbody id="audit-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
 </main>
 
 <div class="toast" id="toast"></div>
@@ -351,44 +621,68 @@
 <script>
 (function () {
   "use strict";
-  var token = null;
-  var me = null;
-  var $ = function (id) { return document.getElementById(id); };
+  const SYMBOLS = ["BTC/USDT", "ETH/USDT", "SOL/USDT", "XRP/USDT", "DOGE/USDT",
+    "ADA/USDT", "AVAX/USDT", "LINK/USDT", "LTC/USDT", "DOT/USDT"];
+  let token = null;
+  let me = null;
+  let connections = [];
+  let lastResult = null;
+  const $ = (id) => document.getElementById(id);
 
   function esc(v) {
     return String(v == null ? "" : v)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
-  var toastTimer = null;
+  let toastTimer = null;
   function toast(msg, isErr) {
-    var t = $("toast");
+    const t = $("toast");
     t.textContent = msg;
     t.className = "toast show" + (isErr ? " err" : "");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.className = "toast"; }, 4200);
+    toastTimer = setTimeout(() => { t.className = "toast"; }, 4600);
+  }
+
+  function clearSession(message) {
+    token = null; me = null; lastResult = null;
+    curves.bt = []; curves.paper = [];
+    connections = [];
+    try { sessionStorage.removeItem("breezy_token"); } catch (e) {}
+    $("app-view").classList.add("hidden");
+    $("login-view").classList.remove("hidden");
+    $("login-pass").value = "";
+    $("login-msg").textContent = message || "";
+    $("reg-msg").textContent = "";
   }
 
   async function api(path, opts) {
     opts = opts || {};
-    var headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
+    const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
     if (token) headers["Authorization"] = "Bearer " + token;
-    var res = await fetch(path, {
+    const res = await fetch(path, {
       method: opts.method || "GET",
       headers: headers,
       body: opts.body ? JSON.stringify(opts.body) : undefined
     });
-    var data = null;
+    let data = null;
     try { data = await res.json(); } catch (e) { data = null; }
     if (!res.ok) {
-      var detail = data && data.detail ? (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail)) : ("HTTP " + res.status);
+      if (res.status === 401 && token && !opts.keepSession) {
+        clearSession("Your session ended. Sign in again.");
+      }
+      let detail = "HTTP " + res.status;
+      if (data && data.detail) {
+        if (typeof data.detail === "string") detail = data.detail;
+        else if (Array.isArray(data.detail)) detail = data.detail.map((d) => d.msg || "invalid input").join("; ");
+        else detail = JSON.stringify(data.detail);
+      }
       throw new Error(detail);
     }
     return data;
   }
 
   function fmt(v, digits) {
-    if (v === null || v === undefined) return "—";
+    if (v === null || v === undefined || v === "") return "—";
     if (typeof v === "number") {
       if (!isFinite(v)) return "n/a";
       return v.toFixed(digits === undefined ? 2 : digits);
@@ -396,19 +690,26 @@
     return String(v);
   }
   function pct(v) {
-    if (v === null || v === undefined || !isFinite(v)) return "—";
-    return (v * 100).toFixed(2) + "%";
+    if (v === null || v === undefined || !isFinite(Number(v))) return "—";
+    return (Number(v) * 100).toFixed(2) + "%";
+  }
+  function money(v) {
+    if (v === null || v === undefined || !isFinite(Number(v))) return "—";
+    return "$" + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
-  // ---------- chart ----------
-  function drawEquity(points) {
-    var canvas = $("equity-chart");
-    var dpr = window.devicePixelRatio || 1;
-    var rect = canvas.getBoundingClientRect();
-    var w = Math.max(300, rect.width), h = Math.max(220, rect.height);
+  // ---------- charts ----------
+  const curves = { bt: [], paper: [] };
+  function drawCurve(canvasId, points) {
+    const canvas = $(canvasId);
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(300, rect.width), h = Math.max(220, rect.height);
+    if (!rect.width) return;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
-    var ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     if (!points || points.length < 2) {
@@ -417,52 +718,48 @@
       ctx.fillText("No equity data yet.", 16, 30);
       return;
     }
-    var padL = 62, padR = 16, padT = 16, padB = 28;
-    var iw = w - padL - padR, ih = h - padT - padB;
-    var vals = points.map(function (p) { return p.v; });
-    var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+    const padL = 62, padR = 16, padT = 16, padB = 28;
+    const iw = w - padL - padR, ih = h - padT - padB;
+    const vals = points.map((p) => p.v);
+    let min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
     if (min === max) { min -= 1; max += 1; }
-    var span = max - min;
+    const span = max - min;
     min -= span * 0.08; max += span * 0.08;
-    var x = function (i) { return padL + (i / (points.length - 1)) * iw; };
-    var y = function (v) { return padT + (1 - (v - min) / (max - min)) * ih; };
+    const x = (i) => padL + (i / (points.length - 1)) * iw;
+    const y = (v) => padT + (1 - (v - min) / (max - min)) * ih;
 
-    // grid + y labels
     ctx.font = "11px system-ui, sans-serif";
     ctx.fillStyle = "#8ea0b5";
     ctx.strokeStyle = "rgba(36,50,68,.8)";
     ctx.lineWidth = 1;
-    for (var g = 0; g <= 4; g++) {
-      var gv = min + ((max - min) * g) / 4;
-      var gy = y(gv);
+    for (let g = 0; g <= 4; g++) {
+      const gv = min + ((max - min) * g) / 4;
+      const gy = y(gv);
       ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
       ctx.fillText(gv.toFixed(0), 8, gy + 4);
     }
-    // x labels (start / mid / end)
-    var labels = [0, Math.floor((points.length - 1) / 2), points.length - 1];
-    labels.forEach(function (idx, k) {
-      var txt = (points[idx].t || "").slice(0, 10);
+    const labels = [0, Math.floor((points.length - 1) / 2), points.length - 1];
+    labels.forEach((idx, k) => {
+      const txt = (points[idx].t || "").slice(0, 10);
       ctx.textAlign = k === 0 ? "left" : (k === 2 ? "right" : "center");
       ctx.fillText(txt, x(idx), h - 8);
     });
     ctx.textAlign = "left";
 
-    // area fill
-    var first = y(points[0].v);
-    var grad = ctx.createLinearGradient(0, padT, 0, h - padB);
+    const first = y(points[0].v);
+    const grad = ctx.createLinearGradient(0, padT, 0, h - padB);
     grad.addColorStop(0, "rgba(45,212,167,.28)");
     grad.addColorStop(1, "rgba(45,212,167,0)");
     ctx.beginPath();
     ctx.moveTo(x(0), h - padB);
-    for (var i = 0; i < points.length; i++) ctx.lineTo(x(i), y(points[i].v));
+    for (let i = 0; i < points.length; i++) ctx.lineTo(x(i), y(points[i].v));
     ctx.lineTo(x(points.length - 1), h - padB);
     ctx.closePath();
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // line
     ctx.beginPath();
-    for (var j = 0; j < points.length; j++) {
+    for (let j = 0; j < points.length; j++) {
       if (j === 0) ctx.moveTo(x(j), y(points[j].v));
       else ctx.lineTo(x(j), y(points[j].v));
     }
@@ -471,7 +768,6 @@
     ctx.lineJoin = "round";
     ctx.stroke();
 
-    // starting capital dashed line
     ctx.beginPath();
     ctx.setLineDash([4, 4]);
     ctx.moveTo(padL, first);
@@ -481,17 +777,113 @@
     ctx.stroke();
     ctx.setLineDash([]);
   }
+  window.addEventListener("resize", () => {
+    if (curves.bt.length) drawCurve("equity-chart", curves.bt);
+    if (curves.paper.length) drawCurve("paper-chart", curves.paper);
+  });
 
-  var lastCurve = [];
-  var lastResult = null;
-  window.addEventListener("resize", function () {
-    if (lastCurve.length) drawEquity(lastCurve);
+  // ---------- auth view ----------
+  document.querySelectorAll(".auth-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".auth-tab").forEach((b) => b.classList.toggle("active", b === btn));
+      const signup = btn.getAttribute("data-auth") === "signup";
+      $("login-form").classList.toggle("hidden", signup);
+      $("register-form").classList.toggle("hidden", !signup);
+      $("login-msg").textContent = "";
+      $("reg-msg").textContent = "";
+    });
+  });
+
+  $("login-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    $("login-msg").textContent = "";
+    const btn = $("login-btn");
+    btn.disabled = true; btn.textContent = "Signing in…";
+    try {
+      const res = await api("/api/v1/auth/login", {
+        method: "POST",
+        body: { username: $("login-user").value.trim(), password: $("login-pass").value }
+      });
+      token = res.access_token;
+      try { sessionStorage.setItem("breezy_token", token); } catch (e) {}
+      await enterApp();
+      $("login-pass").value = "";
+    } catch (e) {
+      $("login-msg").textContent = e.message === "invalid credentials" ? "Wrong username, email or password." : e.message;
+    } finally {
+      btn.disabled = false; btn.textContent = "Sign in";
+    }
+  });
+
+  $("register-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    $("reg-msg").textContent = "";
+    const p1 = $("reg-pass").value, p2 = $("reg-pass2").value;
+    if (p1 !== p2) { $("reg-msg").textContent = "The two passwords do not match."; return; }
+    const btn = $("reg-btn");
+    btn.disabled = true; btn.textContent = "Creating account…";
+    try {
+      const res = await api("/api/v1/auth/register", {
+        method: "POST",
+        body: {
+          username: $("reg-name").value.trim(),
+          email: $("reg-email").value.trim(),
+          password: p1
+        }
+      });
+      token = res.access_token;
+      try { sessionStorage.setItem("breezy_token", token); } catch (e) {}
+      $("register-form").reset();
+      await enterApp();
+      toast("Account created. Welcome to your private workspace.");
+    } catch (e) {
+      $("reg-msg").textContent = e.message;
+    } finally {
+      btn.disabled = false; btn.textContent = "Create account";
+    }
+  });
+
+  $("logout-btn").addEventListener("click", () => {
+    clearSession("");
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("hidden", p.getAttribute("data-panel") !== "research"));
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-tab") === "research"));
+    $("bt-sub").textContent = "Run a backtest to see the equity curve and metrics.";
+    $("metric-grid").innerHTML = "";
+    $("bt-csv").disabled = true;
+    $("asst-status").textContent = "";
+    $("asst-answer").textContent = "";
+    $("asst-q").value = "";
+    $("paper-metrics").innerHTML = "";
+    $("paper-fills-body").innerHTML = "";
+    $("paper-reject-body").innerHTML = "";
+    $("paper-positions").innerHTML = "";
+    $("paper-sub").textContent = "Run paper trading to see the equity curve, fills and risk rejections.";
+    $("paper-note").textContent = "";
+    $("paper-recon-pill").className = "pill"; $("paper-recon-pill").textContent = "";
+    $("paper-audit-pill").className = "pill"; $("paper-audit-pill").textContent = "";
+    $("scan-body").innerHTML = '<tr><td colspan="12" class="muted">No scan yet.</td></tr>';
+    $("scan-summary").textContent = "Run the test to see each market's backtest and gate verdict.";
+    $("conn-body").innerHTML = '<tr><td colspan="6" class="muted">Loading…</td></tr>';
+    $("verify-result").innerHTML = "";
+    $("ai-test-result").textContent = "";
+    drawCurve("equity-chart", []); drawCurve("paper-chart", []);
+  });
+
+  // ---------- tabs ----------
+  $("app-tabs").addEventListener("click", (ev) => {
+    const btn = ev.target.closest(".tab-btn");
+    if (!btn) return;
+    const name = btn.getAttribute("data-tab");
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("hidden", p.getAttribute("data-panel") !== name));
+    if (name === "research" && curves.bt.length) drawCurve("equity-chart", curves.bt);
+    if (name === "paper" && curves.paper.length) drawCurve("paper-chart", curves.paper);
   });
 
   // ---------- data loading ----------
   async function loadPolicy() {
-    var p = await api("/api/v1/risk/policy");
-    var rows = [
+    const p = await api("/api/v1/risk/policy");
+    const rows = [
       ["Allowed symbols", (p.allowed_symbols || []).join(", ")],
       ["Allowed venues", (p.allowed_venues || []).join(", ")],
       ["Max order notional (USDT)", p.max_order_notional],
@@ -505,17 +897,16 @@
       ["Leverage limit", p.leverage_limit + "x"],
       ["Max orders per minute", p.max_orders_per_minute]
     ];
-    $("policy-kv").innerHTML = rows.map(function (r) {
-      return '<div class="k">' + esc(r[0]) + '</div><div class="v">' + esc(r[1]) + "</div>";
-    }).join("");
+    $("policy-kv").innerHTML = rows.map((r) =>
+      '<div class="k">' + esc(r[0]) + '</div><div class="v">' + esc(r[1]) + "</div>").join("");
   }
 
   function renderKill(st) {
-    var active = !!st.active;
-    var pill = $("kill-pill");
+    const active = !!st.active;
+    const pill = $("kill-pill");
     pill.textContent = "Kill switch: " + (active ? "ON" : "off");
     pill.className = "pill " + (active ? "bad" : "ok");
-    var rows = [
+    const rows = [
       ["State", active ? "ACTIVE — all new orders blocked" : "Inactive"],
       ["Scope", st.scope || "—"],
       ["Target", st.target || "—"],
@@ -523,92 +914,90 @@
       ["Reason", st.reason || "—"],
       ["Since", st.triggered_at || "—"]
     ];
-    $("kill-kv").innerHTML = rows.map(function (r) {
-      return '<div class="k">' + esc(r[0]) + '</div><div class="v">' + esc(r[1]) + "</div>";
-    }).join("");
+    $("kill-kv").innerHTML = rows.map((r) =>
+      '<div class="k">' + esc(r[0]) + '</div><div class="v">' + esc(r[1]) + "</div>").join("");
   }
-
-  async function loadKill() {
-    renderKill(await api("/api/v1/killswitch"));
-  }
+  async function loadKill() { renderKill(await api("/api/v1/killswitch")); }
 
   async function loadAudit() {
-    var a = await api("/api/v1/audit?limit=50");
+    const a = await api("/api/v1/audit?limit=60");
     $("audit-hint").textContent = "Tamper-evident log. Chain " + (a.chain_ok ? "intact" : "BROKEN") +
       ". Merkle root: " + String(a.merkle_root || "").slice(0, 16) + "…";
-    var entries = (a.entries || []).slice().reverse();
-    $("audit-body").innerHTML = entries.map(function (e) {
-      var details = JSON.stringify(e.payload || e.data || {});
+    const entries = (a.entries || []).slice().reverse();
+    $("audit-body").innerHTML = entries.map((e) => {
+      let details = JSON.stringify(e.payload || e.data || {});
       if (details.length > 110) details = details.slice(0, 110) + "…";
-      return "<tr><td>" + esc(e.sequence) + "</td><td class=\"mono\">" + esc(String(e.ts || "").replace("T", " ").slice(0, 19)) +
+      return "<tr><td>" + esc(e.sequence) + '</td><td class="mono">' + esc(String(e.ts || "").replace("T", " ").slice(0, 19)) +
         "</td><td>" + esc(e.event_type) + "</td><td>" + esc(e.actor || "") +
-        "</td><td class=\"mono\">" + esc(details) + "</td></tr>";
-    }).join("") || '<tr><td colspan="5" style="color:var(--muted)">No entries yet.</td></tr>';
+        '</td><td class="mono">' + esc(details) + "</td></tr>";
+    }).join("") || '<tr><td colspan="5" class="muted">No entries yet.</td></tr>';
   }
 
+  function niceName(n) {
+    const label = n.replace(/_/g, " ");
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  }
   async function loadStrategies() {
-    var names = await api("/api/v1/strategies");
-    $("bt-strategy").innerHTML = names.map(function (n) {
-      var label = n.replace(/_/g, " ");
-      return '<option value="' + esc(n) + '">' + esc(label.charAt(0).toUpperCase() + label.slice(1)) + "</option>";
-    }).join("");
-    var preferred = names.indexOf("regime_trend");
-    if (preferred < 0) preferred = names.indexOf("vol_trend");
-    if (preferred >= 0) $("bt-strategy").value = names[preferred];
+    const names = await api("/api/v1/strategies");
+    const options = names.map((n) => '<option value="' + esc(n) + '">' + esc(niceName(n)) + "</option>").join("");
+    ["bt-strategy", "paper-strategy", "scan-strategy"].forEach((id) => {
+      $(id).innerHTML = options;
+      if (names.indexOf("regime_trend") >= 0) $(id).value = "regime_trend";
+      else if (names.indexOf("vol_trend") >= 0) $(id).value = "vol_trend";
+    });
+  }
+  function fillSymbols() {
+    const opts = SYMBOLS.map((s) => '<option value="' + esc(s) + '">' + esc(s) + "</option>").join("");
+    $("bt-symbol").innerHTML = opts;
+    $("paper-symbol").innerHTML = opts;
   }
 
   async function refreshAll() {
-    await Promise.all([loadPolicy(), loadKill(), loadAudit()]);
+    await Promise.all([loadPolicy(), loadKill(), loadAudit(), loadConnections(), loadAiStatus()]);
   }
 
   // ---------- backtest ----------
   function renderResult(r) {
-    var m = r.metrics || {};
+    const m = r.metrics || {};
     $("bt-title").textContent = "Results · " + String(r.strategy || "").replace(/_/g, " ");
-    var pill = $("bt-source-pill");
-    if (r.simulated) {
-      pill.className = "pill warn";
-      pill.textContent = "Simulated data";
-    } else {
-      pill.className = "pill ok";
-      pill.textContent = "Real market data · " + r.venue;
-    }
-    var sub = [];
+    const pill = $("bt-source-pill");
+    if (r.simulated) { pill.className = "pill warn"; pill.textContent = "Simulated data"; }
+    else { pill.className = "pill ok"; pill.textContent = "Real market data · " + r.venue; }
+    const sub = [];
     if (r.symbol) sub.push(r.symbol);
     if (r.interval) sub.push(r.interval);
     if (r.bars) sub.push(r.bars + " bars");
     if (r.data_hash) sub.push("data hash " + String(r.data_hash).slice(0, 12));
     $("bt-sub").textContent = sub.join(" · ");
 
-    var ret = Number(m.total_return);
-    var tiles = [
+    const ret = Number(m.total_return);
+    const tiles = [
       ["Total return", pct(ret), ret >= 0 ? "pos" : "neg"],
       ["Sharpe", fmt(Number(m.sharpe), 2), ""],
       ["Max drawdown", pct(Number(m.max_drawdown)), ""],
       ["Trades", fmt(m.total_trades, 0), ""],
       ["Win rate", pct(Number(m.win_rate)), ""],
-      ["Ending equity", "$" + fmt(Number(m.ending_equity), 2), ""]
+      ["Ending equity", money(Number(m.ending_equity)), ""]
     ];
-    $("metric-grid").innerHTML = tiles.map(function (t) {
-      return '<div class="metric"><div class="k">' + esc(t[0]) + '</div><div class="v ' + t[2] + '">' + esc(t[1]) + "</div></div>";
-    }).join("");
-    lastCurve = r.equity_curve || [];
+    $("metric-grid").innerHTML = tiles.map((t) =>
+      '<div class="metric"><div class="k">' + esc(t[0]) + '</div><div class="v ' + t[2] + '">' + esc(t[1]) + "</div></div>").join("");
+    curves.bt = r.equity_curve || [];
     lastResult = r;
     $("bt-csv").disabled = !r.report_csv;
-    drawEquity(lastCurve);
-    var notes = [r.note || ""];
+    drawCurve("equity-chart", curves.bt);
+    const notes = [r.note || ""];
     if (r.rejected_count) notes.push(r.rejected_count + " order attempt(s) were rejected by risk or cost rules.");
     if (r.warnings && r.warnings.length) notes.push("Warnings: " + r.warnings.join("; "));
     $("bt-note").textContent = notes.filter(Boolean).join(" ");
   }
 
-  $("bt-form").addEventListener("submit", async function (ev) {
+  $("bt-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    var btn = $("bt-run");
+    const btn = $("bt-run");
     btn.disabled = true;
     $("bt-status").innerHTML = '<span class="spinner"></span>Running backtest… this can take a few seconds with real data.';
     try {
-      var body = {
+      const body = {
         strategy: $("bt-strategy").value,
         source: $("bt-source").value,
         venue: $("bt-venue").value,
@@ -616,7 +1005,7 @@
         interval: $("bt-interval").value,
         bars: Math.max(300, Math.min(5000, parseInt($("bt-bars").value, 10) || 1500))
       };
-      var res = await api("/api/v1/backtests", { method: "POST", body: body });
+      const res = await api("/api/v1/backtests", { method: "POST", body: body });
       renderResult(res);
       $("bt-status").textContent = "";
       toast("Backtest finished.");
@@ -628,24 +1017,295 @@
     }
   });
 
-  // ---------- report CSV download ----------
-  $("bt-csv").addEventListener("click", function () {
+  $("bt-csv").addEventListener("click", () => {
     if (!lastResult || !lastResult.report_csv) { toast("Run a backtest first.", true); return; }
-    var name = ["breezy-report", lastResult.strategy, String(lastResult.symbol || "").replace("/", ""),
+    const name = ["breezy-report", lastResult.strategy, String(lastResult.symbol || "").replace("/", ""),
       lastResult.interval, String(lastResult.source || "")].join("-").replace(/[^a-zA-Z0-9._-]/g, "-");
-    var blob = new Blob([lastResult.report_csv], { type: "text/csv;charset=utf-8" });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement("a");
+    const blob = new Blob([lastResult.report_csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
     a.href = url;
     a.download = name + ".csv";
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast("Report CSV downloaded.");
   });
 
+  // ---------- paper trading ----------
+  $("paper-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const btn = $("paper-run");
+    btn.disabled = true;
+    $("paper-status").innerHTML = '<span class="spinner"></span>Running paper trading… orders go through the risk engine, order manager and simulated venue.';
+    try {
+      const body = {
+        strategy: $("paper-strategy").value,
+        source: $("paper-source").value,
+        venue: $("paper-venue").value,
+        symbol: $("paper-symbol").value,
+        interval: $("paper-interval").value,
+        bars: Math.max(300, Math.min(5000, parseInt($("paper-bars").value, 10) || 1500)),
+        starting_cash: Math.max(100, Math.min(10000000, Number($("paper-cash").value) || 10000))
+      };
+      const r = await api("/api/v1/paper/run", { method: "POST", body: body });
+      renderPaper(r);
+      $("paper-status").textContent = "";
+      toast("Paper trading finished.");
+    } catch (e) {
+      $("paper-status").textContent = "Paper trading failed: " + e.message;
+      toast("Paper trading failed: " + e.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  function renderPaper(r) {
+    $("paper-sub").textContent = [r.strategy.replace(/_/g, " "), r.symbol, r.interval, r.bars + " bars",
+      r.source === "live" ? "real public data (" + r.venue + ")" : "simulated data",
+      "starting cash " + money(r.starting_cash)].join(" · ");
+    const ret = Number(r.total_return);
+    const tiles = [
+      ["Ending equity", money(r.ending_equity), ret >= 0 ? "pos" : "neg"],
+      ["Total return", pct(ret), ret >= 0 ? "pos" : "neg"],
+      ["Realised P&L", money(r.realized_pnl), Number(r.realized_pnl) >= 0 ? "pos" : "neg"],
+      ["Fees paid", money(r.fees_paid), ""],
+      ["Fills", fmt(r.fills_count, 0), ""],
+      ["Risk rejections", fmt(r.rejected_count, 0), ""]
+    ];
+    $("paper-metrics").innerHTML = tiles.map((t) =>
+      '<div class="metric"><div class="k">' + esc(t[0]) + '</div><div class="v ' + t[2] + '">' + esc(t[1]) + "</div></div>").join("");
+    curves.paper = r.equity_curve || [];
+    drawCurve("paper-chart", curves.paper);
+    const recon = $("paper-recon-pill");
+    if (r.reconciliation) {
+      recon.textContent = r.reconciliation.ok ? "Reconciliation OK" : "Reconciliation drift";
+      recon.className = "pill " + (r.reconciliation.ok ? "ok" : "bad");
+    } else { recon.textContent = "No reconciliation"; recon.className = "pill"; }
+    const aud = $("paper-audit-pill");
+    aud.textContent = r.audit_chain_ok ? "Audit chain intact" : "Audit chain BROKEN";
+    aud.className = "pill " + (r.audit_chain_ok ? "ok" : "bad");
+    $("paper-note").textContent = r.note || "";
+
+    const reasons = r.rejected_reasons || [];
+    $("paper-reject-body").innerHTML = reasons.map((x) =>
+      "<tr><td>" + esc(x.reason) + '</td><td class="num">' + esc(x.count) + "</td></tr>").join("") ||
+      '<tr><td colspan="2" class="muted">No order was rejected by the risk engine.</td></tr>';
+
+    const pos = r.positions || {};
+    const keys = Object.keys(pos);
+    $("paper-positions").innerHTML = keys.map((k) =>
+      '<div class="k">' + esc(k) + '</div><div class="v">' + esc(fmt(pos[k], 6)) + "</div>").join("") ||
+      '<div class="k">Cash only</div><div class="v">' + esc(money(r.ending_equity)) + "</div>";
+
+    const fills = r.fills || [];
+    $("paper-fills-body").innerHTML = fills.slice().reverse().map((f) =>
+      '<tr><td class="mono">' + esc(String(f.ts).replace("T", " ").slice(0, 19)) + "</td><td>" + esc(f.symbol) +
+      "</td><td>" + esc(f.side) + '</td><td class="num">' + esc(fmt(f.qty, 6)) + '</td><td class="num">' + esc(fmt(f.price, 2)) +
+      '</td><td class="num">' + esc(fmt(f.fee, 4)) + "</td><td>" + esc(f.liquidity) + "</td></tr>").join("") ||
+      '<tr><td colspan="7" class="muted">No fills. The strategy found no valid entry, or the risk engine blocked every order.</td></tr>';
+    $("paper-fills-hint").textContent = fills.length >= 200
+      ? "Showing the most recent 200 of " + r.fills_count + " fills."
+      : "Fills show every simulated execution (" + r.fills_count + " total).";
+  }
+
+  // ---------- all 10 markets ----------
+  $("scan-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const btn = $("scan-run");
+    btn.disabled = true;
+    $("scan-status").innerHTML = '<span class="spinner"></span>Running backtest and promotion gate for 10 markets… up to a minute.';
+    $("scan-summary").textContent = "Scan in progress…";
+    try {
+      const res = await api("/api/v1/markets/scan", {
+        method: "POST",
+        body: {
+          strategy: $("scan-strategy").value,
+          venue: $("scan-venue").value,
+          interval: $("scan-interval").value,
+          bars: Math.max(1000, Math.min(5000, parseInt($("scan-bars").value, 10) || 2500))
+        }
+      });
+      renderScan(res);
+      $("scan-status").textContent = "";
+      toast("10-market scan finished.");
+    } catch (e) {
+      $("scan-status").textContent = "Scan failed: " + e.message;
+      $("scan-summary").textContent = "Run the test to see each market's backtest and gate verdict.";
+      toast("Scan failed: " + e.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  function renderScan(res) {
+    const s = res.summary || {};
+    $("scan-summary").textContent = "Strategy: " + res.strategy.replace(/_/g, " ") + " · " + res.venue + " " +
+      res.interval + " · " + res.bars + " bars · walk-forward " + res.train_bars + "/" + res.test_bars +
+      "/" + res.purge_bars + " · completed " + s.completed + " of " + s.markets + " · gate passed " + s.gate_passed +
+      " · gate rejected " + s.gate_rejected + (s.errors ? " · errors " + s.errors : "") + " · " + res.took_seconds + " s";
+    const rows = res.results || [];
+    $("scan-body").innerHTML = rows.map((r) => {
+      if (!r.ok) {
+        return "<tr><td><strong>" + esc(r.symbol) + '</strong></td><td colspan="11" class="muted">' + esc(r.error || "failed") + "</td></tr>";
+      }
+      const retCls = Number(r.full_return) >= 0 ? "pos" : "neg";
+      const verdictClass = r.gate_passed ? "ok" : "bad";
+      const verdict = r.gate_passed ? "PROMOTE" : "REJECT";
+      const details = r.gate_passed ? "All checks passed" : (r.failed_checks || []).join(", ");
+      const dd = r.full_max_drawdown === null || r.full_max_drawdown === undefined ? "—" : (Number(r.full_max_drawdown) * 100).toFixed(2) + "%";
+      return "<tr><td><strong>" + esc(r.symbol) + '</strong><div class="muted" style="font-size:11px;">' + esc(r.bars) + " bars · " + esc(r.origin || "") + "</div></td>" +
+        '<td class="num">' + esc(r.bars) + "</td>" +
+        '<td class="num" style="color:' + (retCls === "pos" ? "#6ee7c0" : "#ff9b9b") + '">' + esc(pct(r.full_return)) + "</td>" +
+        '<td class="num">' + esc(fmt(r.full_sharpe, 2)) + "</td>" +
+        '<td class="num">' + esc(dd) + "</td>" +
+        '<td class="num">' + esc(r.full_trades) + "</td>" +
+        '<td class="num">' + esc(r.rejected_count) + "</td>" +
+        '<td class="num">' + esc(r.gate_score) + "</td>" +
+        '<td><span class="pill ' + verdictClass + '">' + verdict + "</span></td>" +
+        '<td class="num">' + esc(pct(r.oos_return)) + "</td>" +
+        '<td class="num">' + esc(fmt(r.dsr, 3)) + "</td>" +
+        '<td class="muted">' + esc(details) + "</td></tr>";
+    }).join("") || '<tr><td colspan="12" class="muted">No results.</td></tr>';
+    $("scan-note").textContent = res.note || "";
+  }
+
+  // ---------- broker keys ----------
+  async function loadConnections() {
+    connections = await api("/api/v1/connections");
+    if (!connections.length) {
+      $("conn-body").innerHTML = '<tr><td colspan="6" class="muted">No keys saved yet. Add your OKX demo keys above.</td></tr>';
+      return;
+    }
+    $("conn-body").innerHTML = connections.map((c) =>
+      "<tr><td><strong>" + esc(c.venue) + "</strong>" + (c.sandbox ? '<div class="muted" style="font-size:11px;">demo / testnet</div>' : "") + "</td>" +
+      "<td>" + esc(c.label || "—") + "</td>" +
+      '<td class="mono">' + esc(c.api_key) + "</td>" +
+      "<td>" + esc((c.permissions || []).join(", ")) + "</td>" +
+      "<td>" + (c.has_passphrase ? "passphrase saved" : "no passphrase") + "</td>" +
+      '<td><div style="display:flex; gap:6px; flex-wrap:wrap;">' +
+      '<button type="button" data-conn-act="verify" data-id="' + esc(c.connection_id) + '">Verify on demo</button>' +
+      '<button type="button" class="danger" data-conn-act="delete" data-id="' + esc(c.connection_id) + '">Delete</button>' +
+      "</div></td></tr>").join("");
+  }
+
+  $("conn-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const btn = $("conn-save");
+    btn.disabled = true;
+    $("conn-status").textContent = "";
+    try {
+      await api("/api/v1/connections", {
+        method: "POST",
+        body: {
+          venue: $("conn-venue").value,
+          label: $("conn-label").value.trim(),
+          api_key: $("conn-key").value.trim(),
+          api_secret: $("conn-secret").value.trim(),
+          passphrase: $("conn-passphrase").value.trim() || null,
+          permissions: ["read", "trade"],
+          sandbox: true
+        }
+      });
+      $("conn-key").value = ""; $("conn-secret").value = ""; $("conn-passphrase").value = ""; $("conn-label").value = "";
+      await loadConnections();
+      $("conn-status").textContent = "Key saved encrypted on the server. Press “Verify on demo” to test the order cycle.";
+      toast("Key saved securely.");
+      loadAudit().catch(() => {});
+    } catch (e) {
+      $("conn-status").textContent = "Could not save the key: " + e.message;
+      toast("Could not save the key: " + e.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $("conn-body").addEventListener("click", async (ev) => {
+    const btn = ev.target.closest("button[data-conn-act]");
+    if (!btn) return;
+    const id = btn.getAttribute("data-id");
+    const act = btn.getAttribute("data-conn-act");
+    if (act === "delete") {
+      if (!confirm("Delete this saved key? The encrypted key will be removed from this session.")) return;
+      try {
+        await api("/api/v1/connections/" + encodeURIComponent(id), { method: "DELETE" });
+        $("verify-result").innerHTML = "";
+        await loadConnections();
+        toast("Key deleted.");
+      } catch (e) { toast(e.message, true); }
+      return;
+    }
+    if (act === "verify") {
+      btn.disabled = true;
+      const old = btn.textContent; btn.textContent = "Checking…";
+      $("verify-result").innerHTML = '<p class="hint"><span class="spinner"></span>Running the adapter check on the demo venue. It places one small post-only limit order, queries it and cancels it.</p>';
+      try {
+        const rep = await api("/api/v1/connections/" + encodeURIComponent(id) + "/verify", {
+          method: "POST", body: { symbol: "BTC/USDT" }
+        });
+        const rows = (rep.checks || []).map((c) =>
+          "<tr><td>" + (c.passed ? '<span class="pill ok">PASS</span>' : '<span class="pill bad">FAIL</span>') +
+          "</td><td>" + esc(c.name) + '</td><td class="mono">' + esc(c.detail || "") + "</td></tr>").join("");
+        $("verify-result").innerHTML =
+          '<p class="hint"><strong>Adapter check ' + (rep.ok ? "passed" : "failed") + " · " + esc(rep.venue) + " demo/testnet</strong> " +
+          (rep.order_cycle_tested ? "Order submit, query and cancel were tested." : "Order cycle was not tested (no keys used).") + "</p>" +
+          '<div class="table-scroll"><table><thead><tr><th>Result</th><th>Check</th><th>Detail</th></tr></thead><tbody>' + rows + "</tbody></table></div>";
+        toast(rep.ok ? "Adapter verification passed." : "Adapter verification failed. See the checks.", !rep.ok);
+        loadAudit().catch(() => {});
+      } catch (e) {
+        $("verify-result").innerHTML = '<p class="hint" style="color:#ffb3b3;">Verification failed: ' + esc(e.message) + "</p>";
+        toast("Verification failed: " + e.message, true);
+      } finally {
+        btn.disabled = false; btn.textContent = old;
+      }
+    }
+  });
+
   // ---------- AI assistant ----------
+  const providerNames = { byteplus: "BytePlus ModelArk", "openai-compatible": "OpenAI-compatible", builtin: "built-in" };
+  async function loadAiStatus() {
+    const s = await api("/api/v1/assistant/status");
+    const configured = !!s.configured;
+    document.querySelectorAll("[data-ai-status]").forEach((el) => {
+      el.textContent = configured
+        ? "Hosted AI configured: " + (providerNames[s.provider] || s.provider) + " · " + s.model
+        : "Built-in answers (no hosted model key on the server)";
+      el.className = "pill " + (configured ? "warn" : "");
+    });
+    $("ai-detail").textContent = configured
+      ? "Provider: " + (providerNames[s.provider] || s.provider) + " · Model: " + s.model + " · Endpoint: " + s.base_url +
+        " · Mode: hosted if the model is activated, otherwise built-in fallback."
+      : "No hosted model key is set. The assistant still answers with built-in explanations.";
+  }
+
+  async function testAi(btn) {
+    const buttons = document.querySelectorAll("[data-ai-test-btn]");
+    buttons.forEach((b) => { b.disabled = true; });
+    document.querySelectorAll("[data-ai-test-result]").forEach((el) => { el.textContent = "Testing the hosted model…"; });
+    $("ai-test-result").innerHTML = '<span class="spinner"></span>Testing the hosted model…';
+    try {
+      const r = await api("/api/v1/assistant/test", { method: "POST" });
+      let summary;
+      if (r.mode === "llm") summary = "Hosted model answered (" + (providerNames[r.provider] || r.provider) + " · " + r.model + ").";
+      else if (r.mode === "builtin_fallback") summary = "Hosted model is not reachable, so the assistant uses built-in answers.\nProvider error: " + (r.error || "unknown");
+      else summary = "No hosted model key is set; the assistant uses built-in answers.";
+      document.querySelectorAll("[data-ai-test-result]").forEach((el) => { el.textContent = summary; });
+      $("ai-test-result").textContent = summary + "\n\nSample answer:\n" + (r.answer || "");
+      toast(r.mode === "llm" ? "Hosted AI answered." : "Hosted AI check finished.", r.mode !== "llm");
+      loadAudit().catch(() => {});
+    } catch (e) {
+      document.querySelectorAll("[data-ai-test-result]").forEach((el) => { el.textContent = "Test failed: " + e.message; });
+      $("ai-test-result").textContent = "Test failed: " + e.message;
+      toast("AI test failed: " + e.message, true);
+    } finally {
+      buttons.forEach((b) => { b.disabled = false; });
+    }
+  }
+  document.querySelectorAll("[data-ai-test-btn]").forEach((btn) => {
+    btn.addEventListener("click", () => testAi(btn));
+  });
+
   function assistantContext() {
     if (!lastResult) return {};
     return {
@@ -656,18 +1316,17 @@
       rejected_count: lastResult.rejected_count, warnings: lastResult.warnings, note: lastResult.note
     };
   }
-
   async function askAssistant() {
-    var q = ($("asst-q").value || "").trim();
+    const q = ($("asst-q").value || "").trim();
     if (q.length < 2) { toast("Type a question first.", true); return; }
-    var btn = $("asst-ask");
+    const btn = $("asst-ask");
     btn.disabled = true;
     $("asst-status").innerHTML = '<span class="spinner"></span>Thinking…';
     $("asst-answer").textContent = "";
     try {
-      var res = await api("/api/v1/assistant", { method: "POST", body: { question: q, context: assistantContext() } });
-      var modeLabel = res.mode === "llm" ? "Hosted model" : (res.mode === "builtin_fallback" ? "Built-in answer (model unreachable)" : "Built-in answer");
-      $("asst-status").textContent = modeLabel + " · " + (res.disclaimer || "");
+      const res = await api("/api/v1/assistant", { method: "POST", body: { question: q, context: assistantContext() } });
+      const modeLabel = res.mode === "llm" ? "Hosted model" : (res.mode === "builtin_fallback" ? "Built-in answer (model unreachable)" : "Built-in answer");
+      $("asst-status").textContent = modeLabel + " · " + (res.disclaimer || "") + (res.error ? " · Provider error: " + res.error : "");
       $("asst-answer").textContent = res.answer || "";
     } catch (e) {
       $("asst-status").textContent = "Assistant failed: " + e.message;
@@ -677,25 +1336,25 @@
     }
   }
   $("asst-ask").addEventListener("click", askAssistant);
-  $("asst-q").addEventListener("keydown", function (ev) {
+  $("asst-q").addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") { ev.preventDefault(); askAssistant(); }
   });
 
   // ---------- kill switch actions ----------
-  $("kill-trigger").addEventListener("click", async function () {
-    var reason = ($("kill-reason").value || "").trim();
+  $("kill-trigger").addEventListener("click", async () => {
+    const reason = ($("kill-reason").value || "").trim();
     if (reason.length < 3) { toast("Write a reason (at least 3 characters).", true); return; }
     try {
-      var st = await api("/api/v1/killswitch/trigger", { method: "POST", body: { reason: reason, scope: "GLOBAL" } });
+      const st = await api("/api/v1/killswitch/trigger", { method: "POST", body: { reason: reason, scope: "GLOBAL" } });
       renderKill(st);
       $("kill-reason").value = "";
       toast("Kill switch is ON. New orders are blocked.");
       loadAudit();
     } catch (e) { toast(e.message, true); }
   });
-  $("kill-reset").addEventListener("click", async function () {
+  $("kill-reset").addEventListener("click", async () => {
     try {
-      var st = await api("/api/v1/killswitch/reset", { method: "POST", body: { reason: ($("kill-reason").value || "").trim() } });
+      const st = await api("/api/v1/killswitch/reset", { method: "POST", body: { reason: ($("kill-reason").value || "").trim() } });
       renderKill(st);
       $("kill-reason").value = "";
       toast("Kill switch is off.");
@@ -703,22 +1362,8 @@
     } catch (e) { toast(e.message, true); }
   });
 
-  $("refresh-btn").addEventListener("click", async function () {
+  $("refresh-btn").addEventListener("click", async () => {
     try { await refreshAll(); toast("Refreshed."); } catch (e) { toast(e.message, true); }
-  });
-
-  $("logout-btn").addEventListener("click", function () {
-    token = null; me = null; lastCurve = []; lastResult = null;
-    $("app-view").classList.add("hidden");
-    $("login-view").classList.remove("hidden");
-    $("login-pass").value = "";
-    $("bt-sub").textContent = "Run a backtest to see the equity curve and metrics.";
-    $("metric-grid").innerHTML = "";
-    $("bt-csv").disabled = true;
-    $("asst-status").textContent = "";
-    $("asst-answer").textContent = "";
-    $("asst-q").value = "";
-    drawEquity([]);
   });
 
   async function enterApp() {
@@ -728,30 +1373,19 @@
     $("app-view").classList.remove("hidden");
     await loadStrategies();
     await refreshAll();
-    drawEquity([]);
+    drawCurve("equity-chart", []);
+    drawCurve("paper-chart", []);
   }
 
-  $("login-form").addEventListener("submit", async function (ev) {
-    ev.preventDefault();
-    $("login-msg").textContent = "";
-    var btn = $("login-btn");
-    btn.disabled = true; btn.textContent = "Signing in…";
-    try {
-      var res = await api("/api/v1/auth/login", {
-        method: "POST",
-        body: { username: $("login-user").value.trim(), password: $("login-pass").value }
-      });
-      token = res.access_token;
-      await enterApp();
-      $("login-pass").value = "";
-    } catch (e) {
-      $("login-msg").textContent = e.message === "invalid credentials" ? "Wrong username or password." : e.message;
-    } finally {
-      btn.disabled = false; btn.textContent = "Sign in";
+  // ---------- start ----------
+  fillSymbols();
+  try {
+    const saved = sessionStorage.getItem("breezy_token");
+    if (saved) {
+      token = saved;
+      enterApp().catch(() => { clearSession("Your session ended. Sign in again."); });
     }
-  });
-
-  drawEquity([]);
+  } catch (e) {}
 })();
 </script>
 </body>

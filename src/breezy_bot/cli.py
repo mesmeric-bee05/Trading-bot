@@ -18,9 +18,8 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .backtest.engine import BacktestConfig, run_backtest
-from .backtest.stats import deflated_sharpe_ratio, probabilistic_sharpe_ratio
 from .backtest.validate import (
-    GateThresholds, PromotionGate, TrialRegistry, parameter_sensitivity, walk_forward,
+    TrialRegistry, run_promotion_validation,
 )
 from .config import RiskPolicy, load_risk_policy
 from .core import Strategy
@@ -178,7 +177,6 @@ def cmd_backtest(args) -> int:
 
 
 def cmd_validate(args) -> int:
-    from datetime import timedelta
     candles = _load_data(args)
     policy = load_risk_policy(args.risk_policy)
     config = _config(args, policy)
@@ -190,43 +188,21 @@ def cmd_validate(args) -> int:
     train_bars = args.train if args.train is not None else d_train
     test_bars = args.test if args.test is not None else d_test
     purge_bars = args.purge if args.purge is not None else d_purge
+    registry = TrialRegistry(Path(args.data_dir) / "trials.jsonl")
     try:
-        wf = walk_forward(
-            args.strategy, candles, grid, config=config,
-            train_bars=train_bars, test_bars=test_bars, purge_bars=purge_bars,
+        out = run_promotion_validation(
+            args.strategy, candles, grid, SENSITIVITY_GRIDS[args.strategy],
+            config=config, train_bars=train_bars, test_bars=test_bars,
+            purge_bars=purge_bars, min_trades=args.min_trades, registry=registry,
         )
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    sens = parameter_sensitivity(args.strategy, candles, SENSITIVITY_GRIDS[args.strategy],
-                                 config=config)
-    best_window_params = max(wf.windows, key=lambda w: w.is_sharpe).params
-    stressed = run_backtest(make_strategy(args.strategy, best_window_params), candles,
-                            config.stressed_costs())
-    registry = TrialRegistry(Path(args.data_dir) / "trials.jsonl")
-    fingerprint = data_fingerprint(candles)
-    for w in wf.windows:
-        per_period = float(w.oos_metrics["sharpe"]) / (config.periods_per_year ** 0.5)
-        registry.record(strategy=args.strategy, params=w.params,
-                        data_hash=fingerprint,
-                        sharpe_per_period=per_period, metrics={
-                            "oos_sharpe": w.oos_metrics["sharpe"],
-                            "oos_return": w.oos_metrics["total_return"],
-                        }, tag="walk_forward")
-    # Deflate with the trials of this validation run only, so a later run on a
-    # different data set cannot change this result.
-    trial_sharpes = [
-        float(w.oos_metrics["sharpe"]) / (config.periods_per_year ** 0.5)
-        for w in wf.windows
-    ]
-    gate = PromotionGate(GateThresholds(
-        min_trades=args.min_trades if args.min_trades is not None else 20,
-    ))
-    result = gate.evaluate(
-        wf=wf, sensitivity=sens, stressed=stressed,
-        returns=wf.oos_returns, trade_count=int(wf.oos_metrics.get("total_trades", 0)),
-        trial_sharpes=trial_sharpes,
-    )
+    wf = out["walk_forward"]
+    sens = out["sensitivity"]
+    stressed = out["stressed"]
+    result = out["gate"]
+    dsr = out["dsr"]
     print(DISCLAIMER)
     print(f"\nWalk-forward: {wf.windows_tested} windows, {wf.total_trials} in-sample trials "
           f"(train {train_bars}, test {test_bars}, purge {purge_bars} bars)")
@@ -238,8 +214,7 @@ def cmd_validate(args) -> int:
     print(f"Parameter sensitivity: degradation={sens['degradation']:.4f}, "
           f"stable={sens['stable_fraction']:.2f}")
     print(f"Stressed (2x costs) total return: {float(stressed.metrics['total_return']):.4f}")
-    dsr = deflated_sharpe_ratio(wf.oos_returns, trial_sharpes=trial_sharpes)
-    print(f"PSR={probabilistic_sharpe_ratio(wf.oos_returns):.4f}  "
+    print(f"PSR={out['psr']:.4f}  "
           f"DSR={dsr['dsr']:.4f} over {dsr['n_trials']:.0f} trials")
     print("\nPromotion gate:")
     for c in result.checks:
@@ -365,6 +340,32 @@ def cmd_serve(args) -> int:
     return 0
 
 
+def cmd_create_user(args) -> int:
+    from .api.auth import UserAccount, UserStore, new_tenant_id, validate_new_account
+    from .security.rbac import Role
+
+    password = args.password
+    if not password:
+        import getpass
+        password = getpass.getpass("Password: ")
+    try:
+        username, email, pw = validate_new_account(args.username, args.email, password)
+        role = Role(args.role)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    tenant = args.tenant or new_tenant_id()
+    store = UserStore(Path(args.data_dir) / "users.json")
+    try:
+        store.add(UserAccount.create(username, tenant, role, pw, email=email))
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"account created: {username} <{email}> role={role.value} tenant={tenant}")
+    print(f"saved in {store.path} (password is stored only as a salted hash)")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="breezy", description="Breezy Trading Bot CLI (paper first)")
     sub = p.add_subparsers(dest="command", required=True)
@@ -437,6 +438,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8000)
     s.set_defaults(func=cmd_serve)
+
+    cu = sub.add_parser("create-user", help="create a dashboard account in the local user store")
+    cu.add_argument("--username", required=True)
+    cu.add_argument("--email", required=True)
+    cu.add_argument("--password", default=None, help="password (asked on the terminal if omitted)")
+    cu.add_argument("--role", default="admin", choices=["admin", "trader", "viewer", "auditor"])
+    cu.add_argument("--tenant", default=None, help="workspace id (one is generated if omitted)")
+    cu.add_argument("--data-dir", default="data")
+    cu.set_defaults(func=cmd_create_user)
     return p
 
 

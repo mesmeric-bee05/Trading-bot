@@ -294,6 +294,29 @@ def _provider_error(exc: Exception) -> str:
     return f"{type(exc).__name__}: {str(exc)[:200]}"
 
 
+def provider_status() -> dict[str, Any]:
+    """Summary of the hosted model setting. Never returns the key."""
+    api_key = os.environ.get("BREEZY_LLM_API_KEY", "").strip()
+    base_url = resolve_base_url(api_key, None) if api_key else os.environ.get(
+        "BREEZY_LLM_BASE_URL", "").strip()
+    if "bytepluses.com" in base_url or api_key.startswith("ark-"):
+        provider = "byteplus"
+    elif api_key:
+        provider = "openai-compatible"
+    else:
+        provider = "builtin"
+    default_model = (BYTEPLUS_DEFAULT_MODEL if api_key.startswith("ark-")
+                     else OPENAI_DEFAULT_MODEL)
+    model = os.environ.get("BREEZY_LLM_MODEL", "").strip() or default_model
+    return {
+        "configured": bool(api_key),
+        "provider": provider,
+        "model": model if api_key else "",
+        "base_url": base_url if api_key else "",
+        "mode": "hosted" if api_key else "builtin",
+    }
+
+
 def answer_question(
     question: str,
     context: Optional[dict[str, Any]] = None,

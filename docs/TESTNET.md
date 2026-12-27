@@ -36,7 +36,14 @@ BREEZY_TESTNET_API_SECRET=your-demo-secret-key
 BREEZY_TESTNET_PASSWORD=your-demo-passphrase
 ```
 
-Option B: set them in the terminal for one session.
+Option B (no terminal): open the dashboard, go to **Broker & AI**, enter the
+API key, secret and passphrase, and click **Save key securely**. Then press
+**Verify on demo** in the saved-keys table. The keys are encrypted on the
+server with `BREEZY_MASTER_KEY`, are never sent back to the browser, and only
+read and trade permissions are accepted. The same check runs as in Option C;
+its checks and messages appear under the table.
+
+Option C: set them in the terminal for one session.
 
 Windows PowerShell:
 
@@ -54,7 +61,7 @@ export BREEZY_TESTNET_API_SECRET="your-demo-secret-key"
 export BREEZY_TESTNET_PASSWORD="your-demo-passphrase"
 ```
 
-### 3. Run the check
+### 3. Run the check (terminal path)
 
 From the project folder. Windows:
 
@@ -103,6 +110,7 @@ Result: ALL CHECKS PASSED on testnet.
 ### 5. Clean up
 
 - Delete the demo API key in OKX after the check if you do not need it.
+- In the dashboard, press **Delete** on the saved key.
 - Remove the three lines from `.env.local` or close the terminal.
 - Never share keys in chat, screenshots, or commits. `.env.local` is ignored
   by git.

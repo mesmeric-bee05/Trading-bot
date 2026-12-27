@@ -6,7 +6,8 @@ Security properties enforced here:
 - Role permissions are checked on every route.
 - API keys with withdrawal/transfer rights are rejected at onboarding.
 - Secrets are returned masked, never in full, and never logged.
-- Login and API requests are rate limited; responses carry basic security headers.
+- Login, sign-up and API requests are rate limited; responses carry security headers.
+- Self-service accounts each get their own private workspace (tenant).
 """
 
 from __future__ import annotations
@@ -14,33 +15,57 @@ from __future__ import annotations
 import math
 import os
 import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 
 from .. import __version__
-from ..config import RiskPolicy
-from ..connectors.resilience import TokenBucket
-from ..strategy import STRATEGIES, make_strategy
 from ..backtest.engine import BacktestConfig, run_backtest
 from ..backtest.report import backtest_report_csv
-from ..marketdata import check_candle_quality, synthetic_candles
+from ..backtest.validate import TrialRegistry, run_promotion_validation
+from ..cli import PARAM_GRIDS, SENSITIVITY_GRIDS, validate_window_defaults
+from ..config import RiskPolicy
+from ..connectors.resilience import TokenBucket
+from ..connectors.verify import verify_adapter
+from ..marketdata import (
+    candles_to_csv, check_candle_quality, load_candles_csv, synthetic_candles,
+)
 from ..marketdata_live import fetch_ohlcv_candles
 from ..observability import Metrics
-from .assistant import answer_question
+from ..runtime import PaperTradingEngine
+from ..security.rbac import Role, has_permission
+from ..strategy import STRATEGIES, make_strategy
+from .assistant import answer_question, provider_status
+from .auth import (
+    AuthService, Session, UserAccount, UserStore, new_tenant_id,
+    validate_new_account, verify_password,
+)
+from .service import ControlPlane
 
 DASHBOARD_HTML = Path(__file__).parent / "static" / "dashboard.html"
-from ..security.rbac import ForbiddenError, Role, has_permission
-from .auth import AuthService, Session, UserAccount, verify_password
-from .service import ControlPlane
+
+PERIODS: dict[str, float] = {"1h": 8760.0, "4h": 2190.0, "1d": 365.0}
+SCAN_SYMBOLS: list[str] = [
+    "BTC/USDT", "ETH/USDT", "SOL/USDT", "XRP/USDT", "DOGE/USDT",
+    "ADA/USDT", "AVAX/USDT", "LINK/USDT", "LTC/USDT", "DOT/USDT",
+]
 
 
 class LoginRequest(BaseModel):
-    username: str = Field(min_length=1, max_length=64)
+    username: str = Field(min_length=1, max_length=254)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class RegisterRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=256)
+    email: str = Field(min_length=1, max_length=256)
     password: str = Field(min_length=1, max_length=256)
 
 
@@ -49,6 +74,9 @@ class ConnectionRequest(BaseModel):
     api_key: str = Field(min_length=4, max_length=256)
     api_secret: str = Field(min_length=4, max_length=256)
     permissions: list[str] = Field(min_length=1, max_length=32)
+    passphrase: Optional[str] = Field(default=None, max_length=256)
+    label: str = Field(default="", max_length=60)
+    sandbox: bool = True
 
     @field_validator("venue")
     @classmethod
@@ -56,6 +84,10 @@ class ConnectionRequest(BaseModel):
         if not v.replace("_", "").replace("-", "").isalnum():
             raise ValueError("invalid venue")
         return v.lower()
+
+
+class VerifyRequest(BaseModel):
+    symbol: str = Field(default="BTC/USDT", max_length=32)
 
 
 class KillTriggerRequest(BaseModel):
@@ -79,6 +111,28 @@ class BacktestRequest(BaseModel):
     interval: str = Field(default="1h", max_length=8)
 
 
+class PaperRequest(BaseModel):
+    strategy: str
+    params: dict[str, Any] = Field(default_factory=dict)
+    bars: int = Field(default=1500, ge=300, le=5000)
+    seed: int = 42
+    source: Literal["synthetic", "live"] = "synthetic"
+    venue: str = Field(default="okx", max_length=32)
+    symbol: str = Field(default="BTC/USDT", max_length=32)
+    interval: str = Field(default="1h", max_length=8)
+    starting_cash: Decimal = Field(default=Decimal("10000"), gt=0, le=Decimal("10000000"))
+
+
+class MarketScanRequest(BaseModel):
+    strategy: str = "regime_trend"
+    params: dict[str, Any] = Field(default_factory=dict)
+    venue: str = Field(default="okx", max_length=32)
+    interval: Literal["1h", "1d"] = "1d"
+    bars: int = Field(default=2500, ge=1000, le=5000)
+    symbols: Optional[list[str]] = Field(default=None, max_length=12)
+    starting_cash: Decimal = Field(default=Decimal("10000"), gt=0, le=Decimal("10000000"))
+
+
 class AssistantRequest(BaseModel):
     question: str = Field(min_length=2, max_length=1000)
     context: dict[str, Any] = Field(default_factory=dict)
@@ -88,6 +142,58 @@ class AssistantRequest(BaseModel):
 class RequestContext:
     session: Session
     client_ip: str
+
+
+def _finite(v: Any) -> Optional[float]:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _curve_points(curve: list[tuple], max_points: int = 400) -> list[dict[str, Any]]:
+    if not curve:
+        return []
+    step = max(1, len(curve) // max_points)
+    points = [{"t": ts.isoformat(), "v": float(eq)} for ts, eq in curve[::step]]
+    if points and points[-1]["t"] != curve[-1][0].isoformat():
+        points.append({"t": curve[-1][0].isoformat(), "v": float(curve[-1][1])})
+    return points
+
+
+def _load_candles(source: str, venue: str, symbol: str, interval: str, bars: int,
+                  seed: int) -> tuple[list, Any]:
+    if source == "live":
+        candles = fetch_ohlcv_candles(symbol, interval, bars, venue=venue)
+        note = (
+            f"Historical simulation on real public candles from {venue}. "
+            "A backtest tests a hypothesis on past data. It is not a forecast or evidence of profit."
+        )
+    else:
+        candles = synthetic_candles(symbol=symbol, n=bars, seed=seed)
+        note = "Historical simulation on synthetic data. Not a forecast or evidence of profit."
+    return candles, note
+
+
+def _scan_candles(data_dir: str, venue: str, symbol: str, interval: str,
+                  bars: int) -> tuple[list, str]:
+    """Use a saved CSV when one is present; otherwise fetch public candles and save them."""
+    path = Path(data_dir) / "market" / f"{venue}_{symbol.replace('/', '')}_{interval}.csv"
+    if path.exists():
+        try:
+            cached = load_candles_csv(path, symbol=symbol)
+            if len(cached) >= 950:
+                return cached[-bars:], "saved CSV"
+        except Exception:  # noqa: BLE001 - unreadable cache falls back to public data
+            pass
+    candles = fetch_ohlcv_candles(symbol=symbol, timeframe=interval, bars=bars, venue=venue)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        candles_to_csv(candles, path)
+    except OSError:  # pragma: no cover - cache write is best effort
+        pass
+    return candles[-bars:], "public data"
 
 
 def build_app(
@@ -101,15 +207,17 @@ def build_app(
     plane = ControlPlane(master_key=master_key, data_dir=data_dir)
     auth = AuthService(api_secret)
     app_metrics = metrics or plane.metrics
-    by_username = {u.username: u for u in users}
+    store = UserStore(Path(data_dir) / "users.json")
+    store.seed(users)
     login_limiter: dict[str, TokenBucket] = {}
+    register_limiter: dict[str, TokenBucket] = {}
     api_limiter: dict[str, TokenBucket] = {}
 
     app = FastAPI(title="Breezy Trading Bot Control Plane", version=__version__)
     app.state.plane = plane
     app.state.auth = auth
     app.state.metrics = app_metrics
-    app.state.users = by_username
+    app.state.users = store
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -170,7 +278,7 @@ def build_app(
         bucket = login_limiter.setdefault(ip, TokenBucket(rate=10 / 60.0, capacity=10))
         if not bucket.try_acquire():
             raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "too many login attempts")
-        user = by_username.get(req.username)
+        user = store.find(req.username)
         if user is None or not verify_password(req.password, user.password_hash):
             app_metrics.inc("auth_failures_total")
             # Uniform error to avoid username enumeration.
@@ -178,6 +286,31 @@ def build_app(
         token = auth.issue(user)
         plane.audit(user.tenant_id).record("login", {"username": user.username},
                                            tenant_id=user.tenant_id, actor=user.username)
+        return {"access_token": token, "token_type": "bearer", "expires_in": auth.ttl}
+
+    @app.post("/api/v1/auth/register", status_code=201)
+    def register(req: RegisterRequest, request: Request) -> dict[str, Any]:
+        ip = client_ip(request)
+        bucket = register_limiter.setdefault(ip, TokenBucket(rate=10 / 600.0, capacity=10))
+        if not bucket.try_acquire():
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                                "too many sign-up attempts; try again later")
+        try:
+            username, email, password = validate_new_account(req.username, req.email, req.password)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        try:
+            user = UserAccount.create(username, new_tenant_id(), Role.ADMIN.value, password,
+                                      email=email)
+            store.add(user)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        token = auth.issue(user)
+        plane.audit(user.tenant_id).record(
+            "account_created", {"username": user.username, "email": user.email},
+            tenant_id=user.tenant_id, actor=user.username,
+        )
+        app_metrics.inc("accounts_created_total")
         return {"access_token": token, "token_type": "bearer", "expires_in": auth.ttl}
 
     @app.get("/api/v1/me")
@@ -192,7 +325,8 @@ def build_app(
         try:
             conn = plane.add_connection(
                 ctx.session.tenant_id, req.venue, req.api_key, req.api_secret,
-                req.permissions, actor=ctx.session.username,
+                req.permissions, actor=ctx.session.username, passphrase=req.passphrase,
+                label=req.label, sandbox=req.sandbox,
             )
         except ValueError as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
@@ -202,6 +336,55 @@ def build_app(
     def list_connections(ctx: RequestContext = Depends(get_ctx)):
         require(ctx, "connections:read")
         return [c.public() for c in plane.list_connections(ctx.session.tenant_id)]
+
+    @app.post("/api/v1/connections/{connection_id}/verify")
+    def verify_connection(connection_id: str, req: Optional[VerifyRequest] = None,
+                          ctx: RequestContext = Depends(get_ctx)):
+        """Run the adapter check on the venue demo/testnet with the saved keys.
+
+        Only a small post-only limit order is placed and then cancelled. The keys are
+        decrypted in memory, never returned, and never written to the audit log.
+        """
+        require(ctx, "deployments:write")
+        tid = ctx.session.tenant_id
+        conn = plane.get_connection(tid, connection_id)
+        if conn is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "not found")
+        try:
+            api_key = plane.decrypt_secret(tid, connection_id, "api_key")
+            api_secret = plane.decrypt_secret(tid, connection_id, "api_secret")
+            passphrase = (plane.decrypt_secret(tid, connection_id, "passphrase")
+                          if conn.has_passphrase else None)
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "stored connection could not be decrypted") from exc
+        if conn.venue == "okx" and not passphrase:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "OKX API keys need a passphrase. Delete this connection and add it again "
+                "with the passphrase.",
+            )
+        symbol = (req.symbol if req is not None else "BTC/USDT").strip() or "BTC/USDT"
+        try:
+            rep = verify_adapter(
+                venue=conn.venue, symbol=symbol, sandbox=True,
+                api_key=api_key, api_secret=api_secret, password=passphrase,
+            )
+        except Exception as exc:  # noqa: BLE001 - network or venue failure
+            plane.audit(tid).record(
+                "adapter_verified",
+                {"connection_id": connection_id, "venue": conn.venue, "ok": False},
+                tenant_id=tid, actor=ctx.session.username,
+            )
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY,
+                                f"adapter check failed: {type(exc).__name__}") from exc
+        plane.audit(tid).record(
+            "adapter_verified",
+            {"connection_id": connection_id, "venue": conn.venue, "ok": rep.ok,
+             "order_cycle_tested": rep.order_cycle_tested},
+            tenant_id=tid, actor=ctx.session.username,
+        )
+        return rep.to_dict()
 
     @app.get("/api/v1/connections/{connection_id}")
     def get_connection(connection_id: str, ctx: RequestContext = Depends(get_ctx)):
@@ -289,27 +472,18 @@ def build_app(
         require(ctx, "backtests:run")
         if req.strategy not in STRATEGIES:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "unknown strategy")
-        if req.interval not in ("1h", "4h", "1d"):
+        if req.interval not in PERIODS:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "interval must be 1h, 4h, or 1d")
         venue = req.venue
         try:
             stratum = make_strategy(req.strategy, req.params)
-            if req.source == "live":
-                candles = fetch_ohlcv_candles(
-                    req.symbol, req.interval, req.bars, venue=req.venue
-                )
-                data_quality = check_candle_quality(candles)
-                note = (
-                    f"Historical simulation on real public candles from {req.venue}. "
-                    "A backtest tests a hypothesis on past data. It is not a forecast or evidence of profit."
-                )
-            else:
-                candles = synthetic_candles(symbol=req.symbol, n=req.bars, seed=req.seed)
-                data_quality = check_candle_quality(candles)
-                note = "Historical simulation on synthetic data. Not a forecast or evidence of profit."
-            periods = {"1h": 8760.0, "4h": 2190.0, "1d": 365.0}[req.interval]
+            candles, note = _load_candles(req.source, venue, req.symbol, req.interval,
+                                          req.bars, req.seed)
+            data_quality = check_candle_quality(candles)
+            policy = plane.risk_policy(ctx.session.tenant_id)
             result = run_backtest(stratum, candles,
-                                  BacktestConfig(periods_per_year=periods))
+                                  BacktestConfig(periods_per_year=PERIODS[req.interval],
+                                                 risk_policy=policy))
         except (ValueError, KeyError) as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
         except Exception as exc:  # noqa: BLE001 - venue/network failure
@@ -318,10 +492,7 @@ def build_app(
                 f"market data fetch failed: {type(exc).__name__}",
             ) from exc
         curve = result.equity_curve
-        step = max(1, len(curve) // 400)
-        points = [{"t": ts.isoformat(), "v": float(eq)} for ts, eq in curve[::step]]
-        if curve and points[-1]["t"] != curve[-1][0].isoformat():
-            points.append({"t": curve[-1][0].isoformat(), "v": float(curve[-1][1])})
+        points = _curve_points(curve)
         metrics = {k: (v if not (isinstance(v, float) and not math.isfinite(v)) else None)
                    for k, v in result.metrics.items()}
         source_label = "synthetic" if req.source == "synthetic" else f"live public candles ({venue})"
@@ -349,6 +520,176 @@ def build_app(
             "report_csv": report_csv,
         }
 
+    # -- paper trading -----------------------------------------------------
+    @app.post("/api/v1/paper/run")
+    def run_paper_api(req: PaperRequest, ctx: RequestContext = Depends(get_ctx)):
+        require(ctx, "backtests:run")
+        if req.strategy not in STRATEGIES:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "unknown strategy")
+        if req.interval not in PERIODS:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "interval must be 1h, 4h, or 1d")
+        try:
+            candles, _note = _load_candles(req.source, req.venue, req.symbol, req.interval,
+                                           req.bars, req.seed)
+            strat = make_strategy(req.strategy, req.params)
+            policy = plane.risk_policy(ctx.session.tenant_id)
+            audit = plane.audit(ctx.session.tenant_id)
+            engine = PaperTradingEngine(strat, policy, starting_cash=req.starting_cash,
+                                        audit=audit)
+            result = engine.run(candles)
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001 - venue/network failure
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY,
+                f"market data fetch failed: {type(exc).__name__}",
+            ) from exc
+        ending = engine.account.equity()
+        total_return = float(ending / req.starting_cash - Decimal("1"))
+        fills = [
+            {"ts": f.ts.isoformat(), "symbol": f.symbol, "side": f.side.value,
+             "qty": float(f.qty), "price": float(f.price), "fee": float(f.fee),
+             "liquidity": f.liquidity}
+            for f in result.fills[:200]
+        ]
+        reasons = Counter(str(r.get("reason") or "UNKNOWN") for r in result.rejected)
+        positions = {k: float(v) for k, v in engine.account.positions.items() if abs(v) > 0}
+        recon = result.reconciliation
+        audit_ok, _bad = audit.verify()
+        body = {
+            "strategy": req.strategy, "params": req.params,
+            "source": req.source, "venue": req.venue,
+            "symbol": req.symbol, "interval": req.interval, "bars": len(candles),
+            "start": candles[0].ts.isoformat(), "end": candles[-1].ts.isoformat(),
+            "starting_cash": float(req.starting_cash),
+            "ending_equity": float(ending),
+            "total_return": total_return,
+            "realized_pnl": float(engine.account.realized_pnl),
+            "fees_paid": float(engine.account.fees_paid),
+            "fills_count": len(result.fills),
+            "fills": fills,
+            "rejected_count": len(result.rejected),
+            "rejected_reasons": [{"reason": k, "count": v} for k, v in reasons.most_common(10)],
+            "positions": positions,
+            "equity_curve": _curve_points(list(result.equity_curve)),
+            "reconciliation": {"ok": bool(recon.ok), "message": recon.message} if recon else None,
+            "audit_chain_ok": bool(audit_ok),
+            "note": (
+                "Paper trading uses the same risk engine and order manager as the live path, "
+                "with a simulated venue (spread, fees, slippage). A simulation is not a forecast "
+                "or evidence of profit. Live trading is off."
+            ),
+        }
+        plane.audit(ctx.session.tenant_id).record(
+            "paper_run",
+            {"strategy": req.strategy, "symbol": req.symbol, "interval": req.interval,
+             "bars": len(candles), "fills": len(result.fills),
+             "rejected": len(result.rejected)},
+            tenant_id=ctx.session.tenant_id, actor=ctx.session.username,
+        )
+        return body
+
+    # -- all-markets scan (backtest + promotion gate per market) ------------
+    @app.post("/api/v1/markets/scan")
+    def scan_markets_api(req: MarketScanRequest, ctx: RequestContext = Depends(get_ctx)):
+        require(ctx, "backtests:run")
+        if req.strategy not in STRATEGIES or req.strategy not in PARAM_GRIDS:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "unknown strategy")
+        symbols = [s.strip() for s in (req.symbols or SCAN_SYMBOLS) if s.strip()]
+        if not symbols:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "no symbols")
+        if len(symbols) > 12:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "at most 12 symbols per scan")
+        for s in symbols:
+            if not (3 <= len(s) <= 32 and "/" in s
+                    and all(ch.isalnum() or ch in "/-_." for ch in s)):
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, f"invalid symbol: {s}")
+        tid = ctx.session.tenant_id
+        policy = plane.risk_policy(tid)
+        config = BacktestConfig(starting_cash=req.starting_cash,
+                                periods_per_year=PERIODS[req.interval], risk_policy=policy)
+        train_bars, test_bars, purge_bars = validate_window_defaults(req.interval)
+        registry = TrialRegistry(Path(data_dir) / "trials.jsonl")
+        grid = PARAM_GRIDS[req.strategy]
+        sens_grid = SENSITIVITY_GRIDS[req.strategy]
+        started = time.time()
+
+        def run_one(symbol: str) -> dict[str, Any]:
+            try:
+                candles, origin = _scan_candles(data_dir, req.venue, symbol, req.interval,
+                                                req.bars)
+                need = train_bars + test_bars + purge_bars
+                if len(candles) < need:
+                    return {"symbol": symbol, "ok": False,
+                            "error": f"need at least {need} bars; got {len(candles)}"}
+                full = run_backtest(make_strategy(req.strategy, req.params), candles, config)
+                out = run_promotion_validation(
+                    req.strategy, candles, grid, sens_grid, config=config,
+                    train_bars=train_bars, test_bars=test_bars, purge_bars=purge_bars,
+                    registry=registry, registry_tag="dashboard_scan",
+                )
+                wf = out["walk_forward"]
+                gate = out["gate"]
+                checks = gate.checks
+                failed = [c.name for c in checks if not c.passed]
+                return {
+                    "symbol": symbol, "ok": True, "bars": len(candles), "origin": origin,
+                    "start": candles[0].ts.isoformat(), "end": candles[-1].ts.isoformat(),
+                    "data_hash": full.data_hash[:16],
+                    "full_return": _finite(full.metrics.get("total_return")),
+                    "full_sharpe": _finite(full.metrics.get("sharpe")),
+                    "full_max_drawdown": _finite(full.metrics.get("max_drawdown")),
+                    "full_trades": int(full.metrics.get("total_trades", 0) or 0),
+                    "rejected_count": len(full.rejected),
+                    "windows": wf.windows_tested,
+                    "oos_return": _finite(wf.oos_metrics.get("total_return")),
+                    "oos_sharpe": _finite(wf.oos_sharpe_median),
+                    "oos_trades": int(wf.oos_metrics.get("total_trades", 0) or 0),
+                    "oos_to_is_ratio": _finite(wf.oos_to_is_ratio),
+                    "worst_drawdown_pct": _finite(wf.worst_window_drawdown * 100),
+                    "psr": _finite(out["psr"]),
+                    "dsr": _finite(out["dsr"]["dsr"]),
+                    "stability": _finite(out["sensitivity"]["degradation"]),
+                    "stressed_return": _finite(out["stressed"].metrics.get("total_return")),
+                    "gate_passed": bool(gate.passed),
+                    "gate_score": f"{len(checks) - len(failed)}/{len(checks)}",
+                    "gate_passed_count": len(checks) - len(failed),
+                    "gate_total": len(checks),
+                    "failed_checks": failed, "verdict": gate.verdict,
+                }
+            except Exception as exc:  # noqa: BLE001 - one market must not fail the scan
+                return {"symbol": symbol, "ok": False,
+                        "error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+
+        workers = max(1, min(5, len(symbols)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            rows = list(pool.map(run_one, symbols))
+        ok_rows = [r for r in rows if r.get("ok")]
+        summary = {
+            "markets": len(rows), "completed": len(ok_rows),
+            "errors": len(rows) - len(ok_rows),
+            "gate_passed": sum(1 for r in ok_rows if r.get("gate_passed")),
+            "gate_rejected": sum(1 for r in ok_rows if not r.get("gate_passed")),
+        }
+        body = {
+            "strategy": req.strategy, "venue": req.venue, "interval": req.interval,
+            "bars": req.bars, "train_bars": train_bars, "test_bars": test_bars,
+            "purge_bars": purge_bars, "took_seconds": round(time.time() - started, 1),
+            "results": rows, "summary": summary,
+            "note": (
+                "Each market runs a full-period backtest and the promotion gate "
+                "(walk-forward, sensitivity, doubled costs, PSR, DSR). Past data is not a "
+                "forecast. A REJECT verdict means the strategy did not prove an edge."
+            ),
+        }
+        plane.audit(tid).record(
+            "markets_scan",
+            {"strategy": req.strategy, "venue": req.venue, "interval": req.interval,
+             "markets": len(rows), "gate_passed": summary["gate_passed"]},
+            tenant_id=tid, actor=ctx.session.username,
+        )
+        return body
+
     # -- assistant ---------------------------------------------------------
     @app.post("/api/v1/assistant")
     def assistant_ask(req: AssistantRequest, ctx: RequestContext = Depends(get_ctx)):
@@ -361,6 +702,29 @@ def build_app(
             tenant_id=ctx.session.tenant_id, actor=ctx.session.username,
         )
         return reply
+
+    @app.get("/api/v1/assistant/status")
+    def assistant_status(ctx: RequestContext = Depends(get_ctx)):
+        require(ctx, "backtests:run")
+        return provider_status()
+
+    @app.post("/api/v1/assistant/test")
+    def assistant_test(ctx: RequestContext = Depends(get_ctx)):
+        require(ctx, "backtests:run")
+        reply = answer_question("What does Sharpe mean?")
+        status_info = provider_status()
+        plane.audit(ctx.session.tenant_id).record(
+            "assistant_test",
+            {"mode": reply.get("mode"), "error": reply.get("error", "")[:120]},
+            tenant_id=ctx.session.tenant_id, actor=ctx.session.username,
+        )
+        return {
+            "mode": reply.get("mode"), "error": reply.get("error", ""),
+            "answer": (reply.get("answer") or "")[:400],
+            "configured": status_info["configured"],
+            "provider": status_info["provider"], "model": status_info["model"],
+            "disclaimer": reply.get("disclaimer", ""),
+        }
 
     return app
 

@@ -1,4 +1,9 @@
-"""Authentication for the control plane: PBKDF2 password hashes, HMAC session tokens."""
+"""Authentication for the control plane: PBKDF2 password hashes, HMAC session tokens.
+
+Users live in a small JSON file under the data directory (mode 0600). Only the
+salted PBKDF2 hash is stored, never the password. Accounts created at start-up
+from ``BREEZY_USERS`` are seeded into the same store.
+"""
 
 from __future__ import annotations
 
@@ -7,14 +12,20 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
+import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
 from ..security.rbac import Role
 
 PBKDF2_ITERATIONS = 210_000
+
+_USERNAME_RE = re.compile(r"^[\w][\w .'\-]{1,63}$", re.UNICODE)
+_EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[A-Za-z]{2,}$")
 
 
 def hash_password(password: str, salt: Optional[bytes] = None) -> str:
@@ -38,17 +49,146 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
+def validate_new_account(username: str, email: str, password: str) -> tuple[str, str, str]:
+    """Check and normalise sign-up input. Raises ValueError with a plain message."""
+    name = " ".join(str(username or "").split())
+    if not _USERNAME_RE.match(name):
+        raise ValueError(
+            "Username must be 2 to 64 characters: letters, numbers, spaces, dots, "
+            "dashes, underscores or apostrophes."
+        )
+    addr = str(email or "").strip().lower()
+    if not _EMAIL_RE.match(addr):
+        raise ValueError("Enter a valid email address.")
+    pw = str(password or "")
+    if len(pw) < 10:
+        raise ValueError("Password must be at least 10 characters.")
+    if len(pw) > 256:
+        raise ValueError("Password must be at most 256 characters.")
+    if not any(ch.isalpha() for ch in pw) or not any(ch.isdigit() for ch in pw):
+        raise ValueError("Password must include at least one letter and one number.")
+    if pw.lower() in {name.lower(), addr}:
+        raise ValueError("Password must not be your username or email.")
+    return name, addr, pw
+
+
+def new_tenant_id() -> str:
+    """Each self-service account owns a private workspace (tenant)."""
+    return "tenant-" + secrets.token_hex(4)
+
+
 @dataclass(frozen=True)
 class UserAccount:
     username: str
     tenant_id: str
     role: Role
     password_hash: str
+    email: str = ""
 
     @classmethod
-    def create(cls, username: str, tenant_id: str, role: Role | str, password: str) -> "UserAccount":
+    def create(cls, username: str, tenant_id: str, role: Role | str, password: str,
+               *, email: str = "") -> "UserAccount":
         return cls(username=username, tenant_id=tenant_id, role=Role(role),
-                   password_hash=hash_password(password))
+                   password_hash=hash_password(password), email=email.strip().lower())
+
+    def to_record(self) -> dict[str, str]:
+        return {
+            "username": self.username, "email": self.email,
+            "tenant_id": self.tenant_id, "role": self.role.value,
+            "password_hash": self.password_hash,
+        }
+
+    @classmethod
+    def from_record(cls, raw: dict[str, str]) -> "UserAccount":
+        return cls(
+            username=str(raw["username"]), tenant_id=str(raw["tenant_id"]),
+            role=Role(str(raw["role"])), password_hash=str(raw["password_hash"]),
+            email=str(raw.get("email") or ""),
+        )
+
+
+class UserStore:
+    """Thread-safe account store persisted to ``<data_dir>/users.json``."""
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        self._lock = threading.RLock()
+        self._users: dict[str, UserAccount] = {}
+        self._load()
+
+    def _load(self) -> None:
+        if not self.path.exists():
+            return
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+            records = raw.get("users", []) if isinstance(raw, dict) else []
+            for rec in records:
+                user = UserAccount.from_record(rec)
+                self._users[user.username.casefold()] = user
+        except Exception as exc:  # noqa: BLE001 - fail closed with a clear message
+            raise ValueError(f"user file {self.path} is unreadable: {exc}") from exc
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_name(f".{self.path.name}.{secrets.token_hex(4)}.tmp")
+        payload = {"users": [u.to_record() for u in self._users.values()]}
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, indent=2)
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
+        os.replace(tmp, self.path)
+        try:
+            os.chmod(self.path, 0o600)
+        except OSError:  # pragma: no cover - platform dependent
+            pass
+
+    def seed(self, users: list[UserAccount]) -> None:
+        """Load accounts from the environment. An env account wins on conflict."""
+        with self._lock:
+            changed = False
+            for user in users:
+                key = user.username.casefold()
+                if self._users.get(key) != user:
+                    self._users[key] = user
+                    changed = True
+            if changed:
+                self._save()
+
+    def add(self, user: UserAccount) -> None:
+        with self._lock:
+            key = user.username.casefold()
+            email = user.email.strip().casefold()
+            if key in self._users:
+                raise ValueError("An account with this email or username already exists.")
+            if email and any(u.email.strip().casefold() == email for u in self._users.values()):
+                raise ValueError("An account with this email or username already exists.")
+            self._users[key] = user
+            self._save()
+
+    def find(self, identifier: str) -> Optional[UserAccount]:
+        """Find by username or email, case-insensitive."""
+        key = " ".join(str(identifier or "").split()).casefold()
+        if not key:
+            return None
+        with self._lock:
+            direct = self._users.get(key)
+            if direct is not None:
+                return direct
+            for user in self._users.values():
+                if user.email and user.email.casefold() == key:
+                    return user
+        return None
+
+    def all(self) -> list[UserAccount]:
+        with self._lock:
+            return list(self._users.values())
+
+    def count(self) -> int:
+        with self._lock:
+            return len(self._users)
 
 
 @dataclass(frozen=True)

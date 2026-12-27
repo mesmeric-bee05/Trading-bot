@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
-from ..config import RiskPolicy
+from ..config import RiskPolicy, load_risk_policy
 from ..connectors.validator import validate_key_permissions
 from ..core import new_id
 from ..observability import Metrics
@@ -25,12 +25,16 @@ class StoredConnection:
     api_secret_masked: str
     permissions: list[str]
     sealed: dict[str, str]
+    label: str = ""
+    sandbox: bool = True
+    has_passphrase: bool = False
 
     def public(self) -> dict[str, Any]:
         return {
             "connection_id": self.connection_id, "venue": self.venue,
             "api_key": self.api_key_masked, "api_secret": self.api_secret_masked,
-            "permissions": self.permissions,
+            "permissions": self.permissions, "label": self.label,
+            "sandbox": self.sandbox, "has_passphrase": self.has_passphrase,
         }
 
 
@@ -41,6 +45,7 @@ class ControlPlane:
         self.box = SecretBox(master_key)
         self.data_dir = Path(data_dir)
         self.audit_dir = self.data_dir / "audit"
+        self._default_policy = load_risk_policy()
         self.metrics = Metrics()
         self._lock = threading.RLock()
         self._connections: dict[str, dict[str, StoredConnection]] = {}
@@ -65,7 +70,7 @@ class ControlPlane:
 
     def risk_policy(self, tenant_id: str) -> RiskPolicy:
         with self._lock:
-            return self._policies.get(tenant_id) or RiskPolicy()
+            return self._policies.get(tenant_id) or self._default_policy.model_copy(deep=True)
 
     def set_risk_policy(self, tenant_id: str, policy: RiskPolicy) -> RiskPolicy:
         with self._lock:
@@ -74,7 +79,8 @@ class ControlPlane:
 
     # -- connections --------------------------------------------------------
     def add_connection(self, tenant_id: str, venue: str, api_key: str, api_secret: str,
-                       permissions: list[str], actor: str) -> StoredConnection:
+                       permissions: list[str], actor: str, *, passphrase: Optional[str] = None,
+                       label: str = "", sandbox: bool = True) -> StoredConnection:
         check = validate_key_permissions(permissions)
         if not check.ok:
             self.audit(tenant_id).record(
@@ -88,17 +94,23 @@ class ControlPlane:
             "api_key": self.box.encrypt(api_key, tenant_id),
             "api_secret": self.box.encrypt(api_secret, tenant_id),
         }
+        passphrase = (passphrase or "").strip() or None
+        if passphrase:
+            sealed["passphrase"] = self.box.encrypt(passphrase, tenant_id)
+        label = " ".join(str(label or "").split())[:60]
         conn = StoredConnection(
             connection_id=new_id("conn"), tenant_id=tenant_id, venue=venue,
             api_key_masked=mask_secret(api_key), api_secret_masked=mask_secret(api_secret),
-            permissions=list(permissions), sealed=sealed,
+            permissions=list(permissions), sealed=sealed, label=label,
+            sandbox=bool(sandbox), has_passphrase=bool(passphrase),
         )
         with self._lock:
             self._connections.setdefault(tenant_id, {})[conn.connection_id] = conn
         self.audit(tenant_id).record(
             "connection_created",
             {"connection_id": conn.connection_id, "venue": venue,
-             "permissions": list(permissions)},
+             "permissions": list(permissions), "sandbox": bool(sandbox),
+             "has_passphrase": bool(passphrase)},
             tenant_id=tenant_id, actor=actor,
         )
         return conn
