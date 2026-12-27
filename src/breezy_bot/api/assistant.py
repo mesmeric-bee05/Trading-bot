@@ -5,9 +5,10 @@ Two modes:
   rules, the promotion gate and the last backtest result. No network, no key.
 - ``llm``: if ``BREEZY_LLM_API_KEY`` is set, the question and a small safe
   summary of the last result go to an OpenAI-compatible chat-completions
-  endpoint (``BREEZY_LLM_BASE_URL``, default https://api.openai.com/v1;
-  ``BREEZY_LLM_MODEL``, default gpt-4o-mini). If the call fails, the answer
-  falls back to builtin mode.
+  endpoint (``BREEZY_LLM_BASE_URL``; when empty, a key that starts with
+  ``ark-`` uses BytePlus ModelArk, other keys use https://api.openai.com/v1).
+  ``BREEZY_LLM_MODEL`` picks the model. If the call fails, the answer falls
+  back to builtin mode and the reply carries a short provider error.
 
 The assistant only explains. It never places orders, never gives investment
 advice, and never promises profit. No account keys or secrets are sent.
@@ -23,6 +24,21 @@ DISCLAIMER = (
     "Explanations only, not investment advice. A backtest is a test on past data, "
     "not a forecast or a promise of profit."
 )
+
+OPENAI_BASE_URL = "https://api.openai.com/v1"
+BYTEPLUS_BASE_URL = "https://ark.ap-southeast.bytepluses.com/api/v3"
+OPENAI_DEFAULT_MODEL = "gpt-4o-mini"
+BYTEPLUS_DEFAULT_MODEL = "deepseek-v4-1-flash-261214"
+
+
+def resolve_base_url(api_key: str, base_url: Optional[str] = None) -> str:
+    """Pick the chat-completions base URL. An empty setting never breaks the call."""
+    chosen = (base_url or "").strip()
+    if not chosen:
+        chosen = os.environ.get("BREEZY_LLM_BASE_URL", "").strip()
+    if not chosen:
+        chosen = BYTEPLUS_BASE_URL if api_key.startswith("ark-") else OPENAI_BASE_URL
+    return chosen
 
 _ALLOWED_CTX_KEYS = (
     "strategy", "params", "symbol", "interval", "bars", "source", "venue", "start", "end",
@@ -262,6 +278,22 @@ def _llm_answer(
     return answer
 
 
+def _provider_error(exc: Exception) -> str:
+    """Short, safe description of a failed model call (never includes headers)."""
+    response = getattr(exc, "response", None)
+    if response is not None:
+        try:
+            body = response.json()
+            err = body.get("error", {}) if isinstance(body, dict) else {}
+            code = str(err.get("code") or "error")
+            msg = str(err.get("message") or "")
+            if msg:
+                return f"{code}: {msg[:200]}"
+        except Exception:  # noqa: BLE001 - keep the fallback simple
+            pass
+    return f"{type(exc).__name__}: {str(exc)[:200]}"
+
+
 def answer_question(
     question: str,
     context: Optional[dict[str, Any]] = None,
@@ -273,20 +305,24 @@ def answer_question(
 ) -> dict[str, Any]:
     """Answer a question in builtin mode, or with a hosted model when a key is set."""
     ctx = sanitize_context(context)
-    api_key = api_key if api_key is not None else os.environ.get("BREEZY_LLM_API_KEY", "")
-    base_url = base_url or os.environ.get("BREEZY_LLM_BASE_URL", "https://api.openai.com/v1")
-    model = model or os.environ.get("BREEZY_LLM_MODEL", "gpt-4o-mini")
+    api_key = (api_key if api_key is not None
+               else os.environ.get("BREEZY_LLM_API_KEY", "")).strip()
+    base_url = resolve_base_url(api_key, base_url)
+    default_model = (BYTEPLUS_DEFAULT_MODEL if api_key.startswith("ark-")
+                     else OPENAI_DEFAULT_MODEL)
+    model = (model or os.environ.get("BREEZY_LLM_MODEL", "").strip() or default_model)
     if api_key:
         try:
             answer = _llm_answer(question, ctx, api_key=api_key, base_url=base_url,
                                  model=model, poster=poster)
             return {"answer": answer, "mode": "llm", "disclaimer": DISCLAIMER}
-        except Exception:  # noqa: BLE001 - never fail the request on a provider error
+        except Exception as exc:  # noqa: BLE001 - never fail the request on a provider error
             fallback = _builtin_answer(question, ctx)
             return {
                 "answer": "The hosted model is not reachable right now, so this is a built-in "
                           "answer.\n\n" + fallback,
                 "mode": "builtin_fallback",
+                "error": _provider_error(exc),
                 "disclaimer": DISCLAIMER,
             }
     return {"answer": _builtin_answer(question, ctx), "mode": "builtin", "disclaimer": DISCLAIMER}

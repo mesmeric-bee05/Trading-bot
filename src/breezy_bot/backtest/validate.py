@@ -188,9 +188,11 @@ class TrialRegistry:
     def count(self) -> int:
         return len(self.all())
 
-    def trial_sharpes(self, strategy: Optional[str] = None) -> list[float]:
+    def trial_sharpes(self, strategy: Optional[str] = None,
+                      data_hash: Optional[str] = None) -> list[float]:
         return [float(e["sharpe_per_period"]) for e in self.all()
-                if strategy is None or e["strategy"] == strategy]
+                if (strategy is None or e["strategy"] == strategy)
+                and (data_hash is None or e.get("data_hash") == data_hash)]
 
 
 # --------------------------------------------------------------------------

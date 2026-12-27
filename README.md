@@ -135,6 +135,29 @@ years) and a CSV report:
 The CSV report has three blocks: summary metrics, all trades, and the equity
 curve. In the dashboard, click **Download report (CSV)** after a backtest.
 
+For `1d` data, `validate` now uses 600 train bars, 300 test bars and 24 purge
+bars per window by default (`--train`, `--test`, `--purge` override this).
+On 6.8 years of BTC/USDT daily data this raises the gate score from 6 of 9
+checks to 8 of 9; DSR still fails, so the verdict stays `REJECT`. See
+[docs/RESULTS.md](docs/RESULTS.md). The default risk policy allows the ten
+tested daily markets (BTC, ETH, SOL, XRP, DOGE, ADA, AVAX, LINK, LTC, DOT).
+For any other symbol, add it to `allowed_symbols` in
+`configs/risk_policy.yaml`; otherwise the risk engine blocks every order with
+`SYMBOL_NOT_ALLOWED` and the CLI prints a hint.
+
+Run more symbols (repeat for each market):
+
+```bash
+.venv/bin/breezy fetch-data --venue okx --symbol ETH/USDT --interval 1d --bars 2500
+.venv/bin/breezy backtest --strategy regime_trend --csv data/market/okx_ETHUSDT_1d.csv \
+  --symbol ETH/USDT --interval 1d
+.venv/bin/breezy validate --strategy regime_trend --csv data/market/okx_ETHUSDT_1d.csv \
+  --symbol ETH/USDT --interval 1d
+```
+
+All ten tested markets get `REJECT`; the table is in
+[docs/RESULTS.md](docs/RESULTS.md).
+
 Notes on real data:
 
 - Venues: `okx`, `kraken`, `coinbase`, `binance`. Some venues are blocked in some
@@ -153,9 +176,10 @@ Check the live adapter:
 .venv/bin/breezy verify-adapter --venue okx --symbol BTC/USDT
 ```
 
-This checks ccxt, the venue connection, and the public price with no keys. To
-run the full testnet order cycle (submit, query, cancel), set testnet keys and
-add `--sandbox`:
+This checks ccxt, the venue connection, and the public price with no keys.
+The same public checks also pass with `--sandbox` (OKX demo host). To run the
+full testnet order cycle (submit, query, cancel), set testnet keys and add
+`--sandbox`:
 
 ```bash
 export BREEZY_TESTNET_API_KEY="..."
@@ -183,11 +207,33 @@ BREEZY_LLM_BASE_URL=https://api.openai.com/v1   # any OpenAI-compatible endpoint
 BREEZY_LLM_MODEL=gpt-4o-mini
 ```
 
+BytePlus ModelArk also works. When `BREEZY_LLM_BASE_URL` is empty, a key that
+starts with `ark-` uses `https://ark.ap-southeast.bytepluses.com/api/v3`
+automatically:
+
+```
+BREEZY_LLM_API_KEY=ark-...
+BREEZY_LLM_BASE_URL=https://ark.ap-southeast.bytepluses.com/api/v3
+BREEZY_LLM_MODEL=deepseek-v4-1-flash-261214
+```
+
+The ModelArk account must activate the model in the console first. Until then
+the API returns `ModelNotOpen` and the assistant uses its built-in answers.
+Test the connection from the terminal:
+
+```bash
+.venv/bin/breezy assistant --question "What does Sharpe mean?"
+```
+
+`mode: llm` means the hosted model answered; `mode: builtin_fallback` means
+the provider call failed and the built-in answer was used (the command prints
+the provider error). Restart `breezy serve` after you change `.env.local`.
+
 `BREEZY_LLM_API_KEY` always stays on the server and is never sent to the
 browser. Only the question and a small summary of the last backtest result are
 sent to the model. If the model call fails, the assistant falls back to its
-built-in answers. The assistant only explains; it cannot place orders and it
-does not give investment advice.
+built-in answers and reports the provider error. The assistant only explains;
+it cannot place orders and it does not give investment advice.
 
 Start the control plane and dashboard manually:
 
@@ -222,7 +268,7 @@ src/breezy_bot/
   observability.py            Prometheus text metrics, JSON logs
   runtime.py                  Paper-trading engine (shared risk/OMS path)
   api/                        FastAPI control plane, auth, tenant-scoped service, dashboard page, assistant
-  cli.py                      backtest / validate / paper / fetch-data / verify-adapter / serve
+  cli.py                      backtest / validate / assistant / paper / fetch-data / verify-adapter / serve
 scripts/                      run_local.sh and run_local.ps1 for local start
 tests/                        Unit, property-style, integration, API, and market-data tests
 docs/                         Architecture, research, security, validation, runbook, roadmap
@@ -239,10 +285,10 @@ docs/                         Architecture, research, security, validation, runb
 | Dashboard | Implemented at `/`; checked in a browser with a live-data backtest, risk limits, and audit trail. Kill-switch actions are tested at the API level |
 | Real market data | Implemented via ccxt public endpoints (OKX, Kraken, Coinbase, Binance). Verified with 2500 OKX BTC/USDT 1h candles; quality check passed |
 | Live exchange trading | **Not enabled.** Public adapter checks pass on OKX and Kraken. The testnet order cycle is not yet verified (needs testnet keys). Live trading stays off |
-| Strategies | Deterministic research baselines. `regime_trend` beats `vol_trend` on 6.8 years of daily OKX data but the promotion gate still rejects it (6 of 9 checks pass); see [docs/RESULTS.md](docs/RESULTS.md). This is expected and correct |
+| Strategies | Deterministic research baselines. `regime_trend` beats `vol_trend` on 6.8 years of daily OKX data and reaches 8 of 9 gate checks on BTC/USDT (DSR still fails). All 10 tested daily markets get `REJECT`; see [docs/RESULTS.md](docs/RESULTS.md). This is expected and correct |
 | Report CSV | Implemented in the dashboard and the CLI (`--report-csv`); tested |
-| AI assistant | Built-in explanations and optional hosted model; tested. It never trades or gives advice |
-| Testnet order-cycle check | Steps written in [docs/TESTNET.md](docs/TESTNET.md); still needs your OKX demo keys to run |
+| AI assistant | Built-in explanations and optional hosted model; tested. BytePlus key is connected in `.env.local`; the account still needs an activated model before `mode: llm` works |
+| Testnet order-cycle check | Public and sandbox checks pass on OKX. The authenticated order cycle still needs your OKX demo keys; steps in [docs/TESTNET.md](docs/TESTNET.md) |
 | Multi-tenant billing, institutional HFT stack | Not built. See [docs/ROADMAP.md](docs/ROADMAP.md) |
 | Legal/regulatory | Not settled. A licence review is a gate before any paying user. See [docs/RESEARCH.md](docs/RESEARCH.md) |
 

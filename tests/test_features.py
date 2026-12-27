@@ -109,6 +109,66 @@ def test_assistant_llm_mode_and_fallback(monkeypatch):
     assert "built-in" in r2["answer"].lower()
 
 
+def test_assistant_byteplus_defaults_and_provider_error(monkeypatch):
+    monkeypatch.setenv("BREEZY_LLM_BASE_URL", "")
+    monkeypatch.setenv("BREEZY_LLM_MODEL", "")
+    seen = {}
+
+    class FakeResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": "BytePlus answer."}}]}
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        seen.update(url=url, model=json["model"])
+        return FakeResp()
+
+    r = answer_question("What does Sharpe mean?", {}, api_key="ark-test", poster=fake_post)
+    assert r["mode"] == "llm" and r["answer"] == "BytePlus answer."
+    assert seen["url"].startswith("https://ark.ap-southeast.bytepluses.com/api/v3")
+    assert seen["model"] == "deepseek-v4-1-flash-261214"
+
+    class FakeResponse:
+        def json(self):
+            return {"error": {"code": "ModelNotOpen", "message": "activate the model"}}
+
+    class FakeError(Exception):
+        response = FakeResponse()
+
+    def unpopen_post(*a, **k):
+        raise FakeError("404")
+
+    r2 = answer_question("What does Sharpe mean?", {}, api_key="ark-test",
+                         poster=unpopen_post)
+    assert r2["mode"] == "builtin_fallback"
+    assert r2["error"].startswith("ModelNotOpen")
+
+
+def test_validate_daily_window_defaults_and_assistant_cli():
+    from breezy_bot.cli import build_parser, validate_window_defaults
+
+    assert validate_window_defaults("1d") == (600, 300, 24)
+    assert validate_window_defaults("1h") == (500, 250, 24)
+    args = build_parser().parse_args(["assistant", "--question", "What is Sharpe?"])
+    assert args.func.__name__ == "cmd_assistant"
+    v = build_parser().parse_args(["validate", "--interval", "1d"])
+    assert v.train is None and v.test is None  # resolved from the interval
+
+
+def test_trial_registry_filters_by_data_hash(tmp_path):
+    from breezy_bot.backtest.validate import TrialRegistry
+
+    reg = TrialRegistry(tmp_path / "trials.jsonl")
+    reg.record(strategy="regime_trend", params={"fast": 10}, data_hash="aaa",
+               sharpe_per_period=0.1, metrics={})
+    reg.record(strategy="regime_trend", params={"fast": 12}, data_hash="bbb",
+               sharpe_per_period=0.2, metrics={})
+    assert reg.trial_sharpes("regime_trend") == [0.1, 0.2]
+    assert reg.trial_sharpes("regime_trend", data_hash="aaa") == [0.1]
+
+
 def test_assistant_and_report_endpoints(tmp_path, monkeypatch):
     monkeypatch.delenv("BREEZY_LLM_API_KEY", raising=False)
     users = [

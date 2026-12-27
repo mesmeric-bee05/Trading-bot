@@ -4,7 +4,7 @@
 
 ## Test suite
 
-127 tests run with `.venv/bin/python -m pytest` (about 8 seconds):
+144 tests run with `.venv/bin/python -m pytest` (about 10 seconds):
 
 - **Risk engine** (26 tests): every reason code, fail-closed on missing/stale data, reduce-only exceptions for loss limits, kill switch precedence and persistence, corrupt-file fail-closed, shadow mode, multi-failure reporting.
 - **Order management**: risk gate, idempotency, timeout → UNKNOWN → query-only resolution (no blind retry), duplicate-fill guard, maker/taker limit fills, cancel, post-only rejection, reconciliation drift.
@@ -22,7 +22,7 @@ Run one file at a time while developing: `.venv/bin/python -m pytest tests/test_
 2. **Point-in-time data only.** No look-ahead. For fundamental/event data, apply publication lags. Include delisted assets in universes.
 3. **Model costs**: commissions, spread, slippage, funding/borrow, minimum sizes, partial fills. Then run a **doubled-cost stress** test.
 4. **Split data chronologically** into in-sample, walk-forward, and a **final untouched holdout**. Never tune on the holdout.
-5. **Walk-forward**: rolling train → purge gap → test. Report the distribution across windows, not one number.
+5. **Walk-forward**: rolling train → purge gap → test. Report the distribution across windows, not one number. `validate` defaults to 500 train / 250 test / 24 purge bars for intraday data and 600 / 300 / 24 for daily data (fewer bars per year need longer windows). Override with `--train`, `--test` and `--purge`.
 6. **Parameter sensitivity**: run neighbouring parameter sets (±20%). A single-point optimum is fragile.
 7. **Log every trial** in `TrialRegistry` (`data/trials.jsonl`). Report PSR, DSR, and PBO, not just the winner.
 8. **Compare** against buy-and-hold and cash.

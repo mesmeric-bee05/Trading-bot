@@ -3,6 +3,7 @@
 Examples:
     breezy backtest --strategy vol_trend --bars 2000
     breezy validate --strategy mean_reversion --bars 2400
+    breezy assistant --question "What does Sharpe mean?"
     breezy paper --strategy vol_trend --bars 600
     breezy serve --host 127.0.0.1 --port 8000
 """
@@ -106,6 +107,18 @@ def _load_data(args) -> list:
     return candles
 
 
+def validate_window_defaults(interval: str) -> tuple[int, int, int]:
+    """Default walk-forward train, test and purge bars for the bar size.
+
+    Daily bars have far fewer observations than hourly bars. A 600-bar train
+    (about 20 months) and a 300-bar test (about 10 months) give each unseen
+    window enough trades and enough bars to measure.
+    """
+    if interval == "1d":
+        return 600, 300, 24
+    return 500, 250, 24
+
+
 def _interval(name: str):
     from datetime import timedelta
     return {"1h": timedelta(hours=1), "15m": timedelta(minutes=15),
@@ -140,6 +153,11 @@ def cmd_backtest(args) -> int:
                    res.metrics, keys)
     if res.rejected:
         print(f"\n  risk/cost rejections: {len(res.rejected)} (first: {res.rejected[0]})")
+        reasons = {str(r.get("reason")) for r in res.rejected if isinstance(r, dict)}
+        if any("SYMBOL_NOT_ALLOWED" in r for r in reasons):
+            print("  hint: this symbol is not in allowed_symbols in the risk policy file "
+                  "(default configs/risk_policy.yaml). The fail-closed risk engine blocked "
+                  "every order.")
     for w in res.warnings:
         print(f"  warning: {w}")
     if args.json:
@@ -168,10 +186,14 @@ def cmd_validate(args) -> int:
     if grid is None:
         print(f"no parameter grid defined for {args.strategy}", file=sys.stderr)
         return 2
+    d_train, d_test, d_purge = validate_window_defaults(args.interval)
+    train_bars = args.train if args.train is not None else d_train
+    test_bars = args.test if args.test is not None else d_test
+    purge_bars = args.purge if args.purge is not None else d_purge
     try:
         wf = walk_forward(
             args.strategy, candles, grid, config=config,
-            train_bars=args.train, test_bars=args.test, purge_bars=args.purge,
+            train_bars=train_bars, test_bars=test_bars, purge_bars=purge_bars,
         )
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
@@ -182,15 +204,21 @@ def cmd_validate(args) -> int:
     stressed = run_backtest(make_strategy(args.strategy, best_window_params), candles,
                             config.stressed_costs())
     registry = TrialRegistry(Path(args.data_dir) / "trials.jsonl")
+    fingerprint = data_fingerprint(candles)
     for w in wf.windows:
         per_period = float(w.oos_metrics["sharpe"]) / (config.periods_per_year ** 0.5)
         registry.record(strategy=args.strategy, params=w.params,
-                        data_hash=data_fingerprint(candles),
+                        data_hash=fingerprint,
                         sharpe_per_period=per_period, metrics={
                             "oos_sharpe": w.oos_metrics["sharpe"],
                             "oos_return": w.oos_metrics["total_return"],
                         }, tag="walk_forward")
-    trial_sharpes = registry.trial_sharpes(args.strategy)
+    # Deflate with the trials of this validation run only, so a later run on a
+    # different data set cannot change this result.
+    trial_sharpes = [
+        float(w.oos_metrics["sharpe"]) / (config.periods_per_year ** 0.5)
+        for w in wf.windows
+    ]
     gate = PromotionGate(GateThresholds(
         min_trades=args.min_trades if args.min_trades is not None else 20,
     ))
@@ -200,7 +228,8 @@ def cmd_validate(args) -> int:
         trial_sharpes=trial_sharpes,
     )
     print(DISCLAIMER)
-    print(f"\nWalk-forward: {wf.windows_tested} windows, {wf.total_trials} in-sample trials")
+    print(f"\nWalk-forward: {wf.windows_tested} windows, {wf.total_trials} in-sample trials "
+          f"(train {train_bars}, test {test_bars}, purge {purge_bars} bars)")
     print(f"  IS median Sharpe   {wf.is_sharpe_median:.4f}")
     print(f"  OOS median Sharpe  {wf.oos_sharpe_median:.4f}")
     print(f"  OOS/IS ratio       {wf.oos_to_is_ratio:.4f}")
@@ -234,6 +263,21 @@ def cmd_validate(args) -> int:
             "dsr": dsr,
         }, indent=2, default=str))
     return 0 if result.passed else 1
+
+
+def cmd_assistant(args) -> int:
+    from .api.assistant import answer_question
+
+    context: dict[str, Any] = {}
+    if args.context_json:
+        context = json.loads(Path(args.context_json).read_text(encoding="utf-8"))
+    reply = answer_question(args.question, context)
+    print(f"mode: {reply.get('mode')}")
+    print(reply.get("answer", ""))
+    if reply.get("error"):
+        print(f"provider error: {reply['error']}", file=sys.stderr)
+    print(f"\n{reply.get('disclaimer', '')}")
+    return 0 if reply.get("mode") in ("builtin", "llm") else 1
 
 
 def cmd_paper(args) -> int:
@@ -351,12 +395,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     v = sub.add_parser("validate", help="walk-forward, sensitivity, stressed costs, promotion gate")
     common(v)
-    v.add_argument("--train", type=int, default=500)
-    v.add_argument("--test", type=int, default=250)
-    v.add_argument("--purge", type=int, default=24)
+    v.add_argument("--train", type=int, default=None,
+                   help="train bars per window (default 600 for 1d, 500 for shorter bars)")
+    v.add_argument("--test", type=int, default=None,
+                   help="test bars per window (default 300 for 1d, 250 for shorter bars)")
+    v.add_argument("--purge", type=int, default=None,
+                   help="purge bars between train and test (default 24)")
     v.add_argument("--min-trades", type=int, default=None)
     v.add_argument("--json", default=None)
     v.set_defaults(func=cmd_validate)
+
+    a = sub.add_parser("assistant", help="ask the assistant from the terminal (built-in or hosted model)")
+    a.add_argument("--question", required=True)
+    a.add_argument("--context-json", default=None,
+                   help="path to a JSON file with a backtest result to explain")
+    a.set_defaults(func=cmd_assistant)
 
     pa = sub.add_parser("paper", help="run the paper-trading engine on a candle stream")
     common(pa)

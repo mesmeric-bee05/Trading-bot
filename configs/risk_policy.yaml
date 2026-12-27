@@ -25,7 +25,8 @@ risk:
   require_fresh_data: true
 
   # Lists and sessions
-  allowed_symbols: ["BTC/USDT", "ETH/USDT"]
+  allowed_symbols: ["BTC/USDT", "ETH/USDT", "SOL/USDT", "XRP/USDT", "DOGE/USDT",
+                    "ADA/USDT", "AVAX/USDT", "LINK/USDT", "LTC/USDT", "DOT/USDT"]
   blocked_symbols: []
   allowed_venues: ["paper", "binance", "bybit", "okx"]
 
