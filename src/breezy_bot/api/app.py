@@ -203,11 +203,17 @@ def build_app(
     users: list[UserAccount],
     data_dir: str = "data",
     metrics: Optional[Metrics] = None,
+    database_url: Optional[str] = None,
 ) -> FastAPI:
-    plane = ControlPlane(master_key=master_key, data_dir=data_dir)
+    db = None
+    if database_url:
+        from .pgstore import PostgresBackend
+        db = PostgresBackend(database_url)
+        db.init_schema()
+    plane = ControlPlane(master_key=master_key, data_dir=data_dir, backend=db)
     auth = AuthService(api_secret)
     app_metrics = metrics or plane.metrics
-    store = UserStore(Path(data_dir) / "users.json")
+    store = UserStore(Path(data_dir) / "users.json", backend=db)
     store.seed(users)
     login_limiter: dict[str, TokenBucket] = {}
     register_limiter: dict[str, TokenBucket] = {}
@@ -263,7 +269,8 @@ def build_app(
 
     @app.get("/health")
     def health() -> dict[str, str]:
-        return {"status": "ok", "version": __version__}
+        return {"status": "ok", "version": __version__,
+                "storage": "supabase-postgres" if db is not None else "local-files"}
 
     @app.get("/metrics")
     def metrics_endpoint(ctx: RequestContext = Depends(get_ctx)):
@@ -746,4 +753,5 @@ def create_app() -> FastAPI:
     return build_app(
         master_key=master_key, api_secret=api_secret, users=users,
         data_dir=os.environ.get("BREEZY_DATA_DIR", "data"),
+        database_url=os.environ.get("BREEZY_DATABASE_URL", "").strip() or None,
     )

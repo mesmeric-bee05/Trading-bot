@@ -108,15 +108,32 @@ class UserAccount:
 
 
 class UserStore:
-    """Thread-safe account store persisted to ``<data_dir>/users.json``."""
+    """Thread-safe account store.
 
-    def __init__(self, path: str | Path) -> None:
+    Persisted to ``<data_dir>/users.json`` by default. When a database backend
+    (see ``api/pgstore.py``) is given, the database is the source of truth and
+    the file is only a local cache.
+    """
+
+    def __init__(self, path: str | Path, backend: Optional[object] = None) -> None:
         self.path = Path(path)
+        self.backend = backend
         self._lock = threading.RLock()
         self._users: dict[str, UserAccount] = {}
         self._load()
 
     def _load(self) -> None:
+        if self.backend is not None:
+            try:
+                records = self.backend.load_users()  # type: ignore[attr-defined]
+            except Exception as exc:  # noqa: BLE001 - fail closed with a clear message
+                raise ValueError(
+                    f"account database is unreachable: {type(exc).__name__}: {exc}"
+                ) from exc
+            for rec in records:
+                user = UserAccount.from_record(rec)
+                self._users[user.username.casefold()] = user
+            return
         if not self.path.exists():
             return
         try:
@@ -152,6 +169,8 @@ class UserStore:
             for user in users:
                 key = user.username.casefold()
                 if self._users.get(key) != user:
+                    if self.backend is not None:
+                        self.backend.upsert_user(user.to_record())  # type: ignore[attr-defined]
                     self._users[key] = user
                     changed = True
             if changed:
@@ -165,6 +184,8 @@ class UserStore:
                 raise ValueError("An account with this email or username already exists.")
             if email and any(u.email.strip().casefold() == email for u in self._users.values()):
                 raise ValueError("An account with this email or username already exists.")
+            if self.backend is not None:
+                self.backend.insert_user(user.to_record())  # type: ignore[attr-defined]
             self._users[key] = user
             self._save()
 

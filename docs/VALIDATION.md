@@ -4,7 +4,9 @@
 
 ## Test suite
 
-152 tests run with `.venv/bin/python -m pytest` (about 12 seconds):
+158 tests run with `.venv/bin/python -m pytest` (about 20 seconds). One extra
+test for the PostgreSQL backend runs only when `BREEZY_TEST_DATABASE_URL` is set
+and is skipped otherwise. The suite covers:
 
 - **Risk engine** (26 tests): every reason code, fail-closed on missing/stale data, reduce-only exceptions for loss limits, kill switch precedence and persistence, corrupt-file fail-closed, shadow mode, multi-failure reporting.
 - **Order management**: risk gate, idempotency, timeout → UNKNOWN → query-only resolution (no blind retry), duplicate-fill guard, maker/taker limit fills, cancel, post-only rejection, reconciliation drift.
@@ -12,6 +14,7 @@
 - **Validation**: walk-forward windows and trial count, insufficient data error, sensitivity bounds, trial registry round-trip, gate promote/reject, allocator weights/caps/correlations.
 - **Paper runtime**: shared path end-to-end with reconciliation and audit chain; kill switch halts all orders; policy rejections recorded; stale data blocks.
 - **Security**: encryption round-trip/tenant isolation/wrong key, permission validator (10 negative cases), audit tamper detection, Merkle inclusion proofs, redaction filter, RBAC, password hashing.
+- **Database storage (optional)**: accounts, encrypted broker connections and risk policies persist through the PostgreSQL backend; duplicate emails are rejected; a restarted service reads them back; corrupt policy rows fall back to the safe default; tenants stay isolated.
 - **API**: login success/failure/uniform errors, sign-up validation and duplicate checks, login by email, persistent accounts, token checks, connection onboarding and masking, sealed passphrase, sandboxed verify call, withdrawal permission rejection, cross-tenant isolation, role checks, policy validation, per-tenant kill switch, audit chain and tenant filter, simulated backtest endpoint, paper trading endpoint, 10-market scan endpoint, assistant status/test, login rate limit, security headers.
 
 Run one file at a time while developing: `.venv/bin/python -m pytest tests/test_risk.py`.

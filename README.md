@@ -75,7 +75,10 @@ account (name, email, password). The dashboard lets you:
 - check the risk limits and turn the kill switch on or off;
 - read the audit trail.
 
-Passwords are stored only as salted hashes in `data/users.json` (never in git).
+Passwords are stored only as salted hashes (never in git). By default they are
+in `data/users.json`. If `BREEZY_DATABASE_URL` is set, accounts, broker
+connections and risk limits are saved in Supabase/PostgreSQL instead, so they
+survive a restart and are shared by every server that uses the same database.
 An administrator can also create an account from the terminal:
 
 ```bash
@@ -263,8 +266,34 @@ export BREEZY_USERS="admin:tenant-demo:admin:change-me-now-123"
 Then open `http://127.0.0.1:8000/` for the dashboard, or
 `http://127.0.0.1:8000/docs` for API docs. Log in with the username and password
 from `BREEZY_USERS`, or use **Create account** on the page. Accounts created in
-the dashboard are saved in `<data dir>/users.json` and survive a restart.
-`BREEZY_USERS` is only the bootstrap admin; remove it in production.
+the dashboard are saved in `<data dir>/users.json` (or in
+`BREEZY_DATABASE_URL` when set) and survive a restart. `BREEZY_USERS` is only
+the bootstrap admin; remove it in production.
+
+### Optional: Supabase (PostgreSQL) storage
+
+Set `BREEZY_DATABASE_URL` to store accounts, encrypted broker connections and
+risk limits in Supabase:
+
+```bash
+export BREEZY_DATABASE_URL="postgresql://postgres.<project-ref>:<password>@aws-1-<region>.pooler.supabase.com:6543/postgres?sslmode=require"
+```
+
+- Use the Supabase **connection pooler** address (Port 6543, IPv4). The direct
+  `db.<ref>.supabase.co` address is IPv6 only and does not work on every host.
+- URL-encode special characters in the password (`#` → `%23`, `@` → `%40`).
+- On start the server creates the tables `breezy_users`, `breezy_connections`
+  and `breezy_risk_policies` if they are missing. Row level security is on and
+  no rights are given to `anon` or `authenticated`, so the publishable (client)
+  key cannot read or write these tables. The server connects with the database
+  password, which must stay in `.env.local` or a secrets manager.
+- Broker secrets are still encrypted with `BREEZY_MASTER_KEY` before they are
+  saved. The database never holds plaintext keys.
+- `GET /health` shows `"storage": "supabase-postgres"` when the database is
+  active, or `"local-files"` otherwise.
+- With `BREEZY_DATABASE_URL` set, `breezy create-user` also writes to the
+  database.
+- The audit trail and kill-switch files stay in `<data dir>`.
 
 ## Project layout
 
@@ -299,8 +328,8 @@ docs/                         Architecture, research, security, validation, runb
 | Risk engine, OMS, kill switch, reconciliation | Implemented and tested |
 | Backtester, metrics, DSR/PSR/PBO, walk-forward, promotion gate | Implemented and tested |
 | Paper trading runtime | Implemented; demo run over synthetic data passes reconciliation and audit checks. Dashboard page runs the same engine on real or simulated data |
-| Accounts and sign-in | Self-service sign-up and login by username or email; salted PBKDF2 hashes in `data/users.json`; each account gets a private workspace. Tested at the API level and the sign-up form was checked in a browser |
-| Control-plane API | Implemented and tested (auth, sign-up, tenant isolation, RBAC, rate limits, paper runs, 10-market scan, encrypted connection keys) |
+| Accounts and sign-in | Self-service sign-up and login by username or email; salted PBKDF2 hashes in `data/users.json` or Supabase/PostgreSQL when `BREEZY_DATABASE_URL` is set; each account gets a private workspace. Tested at the API level, the sign-up form was checked in a browser, and Supabase persistence was verified across a server restart |
+| Control-plane API | Implemented and tested (auth, sign-up, tenant isolation, RBAC, rate limits, paper runs, 10-market scan, encrypted connection keys). Connections and risk limits are saved in Supabase when `BREEZY_DATABASE_URL` is set |
 | Dashboard | Implemented at `/`: Backtest, Paper trading, All 10 markets, Broker & AI, Risk & audit. Checked in a browser with login, paper trading on real data, AI status/test and the audit trail. The 10-market scan was verified through the API against the same results in `docs/RESULTS.md` |
 | Real market data | Implemented via ccxt public endpoints (OKX, Kraken, Coinbase, Binance). Verified with 2500 OKX BTC/USDT 1h candles; quality check passed |
 | Live exchange trading | **Not enabled.** Public and sandbox adapter checks pass on OKX. You can now add OKX demo keys in the dashboard (**Broker & AI**) and press **Verify on demo**. The order cycle is still not verified because no demo keys have been supplied. Live trading stays off |

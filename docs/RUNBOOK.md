@@ -10,6 +10,7 @@
 | `BREEZY_RISK_POLICY` | Path to risk policy YAML (default `configs/risk_policy.yaml`). |
 | `BREEZY_DATA_DIR` | Data and audit directory (default `data`). |
 | `BREEZY_AUDIT_DIR` | Override for audit directory inside API/engine. |
+| `BREEZY_DATABASE_URL` | Optional Supabase/PostgreSQL connection pooler URL. Stores accounts, encrypted connections and risk policies. Keep the password out of git. |
 
 Secrets never go in git, tickets, chat, or prompts. `.env` is ignored.
 
@@ -77,11 +78,15 @@ Secrets never go in git, tickets, chat, or prompts. `.env` is ignored.
 3. Restart with reconcile-on-start enabled; verify positions and open orders.
 4. Confirm the audit chain is intact and no duplicate orders exist.
 
-### 6. Database/state loss (when persistence is added)
+### 6. Database/state loss (Supabase/PostgreSQL)
 
-1. Restore the latest verified backup.
+1. Restore the latest verified backup (Supabase daily backups or point-in-time recovery).
 2. Reconcile all accounts against venues before enabling orders.
 3. Report the data-loss window (RPO) and recovery time (RTO).
+4. If the database is unreachable, the server refuses to start and reports the
+   error. It does not fall back to stale local accounts.
+5. Broker connections need the same `BREEZY_MASTER_KEY` that encrypted them.
+   Changing the key without re-sealing makes saved connections unreadable.
 
 ## Kill-switch operations
 

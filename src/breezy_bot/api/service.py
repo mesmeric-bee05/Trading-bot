@@ -37,11 +37,34 @@ class StoredConnection:
             "sandbox": self.sandbox, "has_passphrase": self.has_passphrase,
         }
 
+    def to_record(self) -> dict[str, Any]:
+        return {
+            "connection_id": self.connection_id, "tenant_id": self.tenant_id,
+            "venue": self.venue, "api_key_masked": self.api_key_masked,
+            "api_secret_masked": self.api_secret_masked,
+            "permissions": list(self.permissions), "sealed": dict(self.sealed),
+            "label": self.label, "sandbox": self.sandbox,
+            "has_passphrase": self.has_passphrase,
+        }
+
+    @classmethod
+    def from_record(cls, raw: dict[str, Any]) -> "StoredConnection":
+        return cls(
+            connection_id=str(raw["connection_id"]), tenant_id=str(raw["tenant_id"]),
+            venue=str(raw["venue"]), api_key_masked=str(raw["api_key_masked"]),
+            api_secret_masked=str(raw["api_secret_masked"]),
+            permissions=list(raw.get("permissions") or []),
+            sealed=dict(raw.get("sealed") or {}),
+            label=str(raw.get("label") or ""), sandbox=bool(raw.get("sandbox", True)),
+            has_passphrase=bool(raw.get("has_passphrase", False)),
+        )
+
 
 class ControlPlane:
     """In-process control plane. It never contains exchange signing logic."""
 
-    def __init__(self, master_key: str, data_dir: str | Path = "data") -> None:
+    def __init__(self, master_key: str, data_dir: str | Path = "data",
+                 backend: Optional[Any] = None) -> None:
         self.box = SecretBox(master_key)
         self.data_dir = Path(data_dir)
         self.audit_dir = self.data_dir / "audit"
@@ -52,6 +75,31 @@ class ControlPlane:
         self._policies: dict[str, RiskPolicy] = {}
         self._killswitches: dict[str, KillSwitch] = {}
         self._audits: dict[str, AuditLog] = {}
+        self.backend = backend
+        if backend is not None:
+            self._load_from_backend()
+
+    def _load_from_backend(self) -> None:
+        """Load saved connections and risk policies; fail closed on errors."""
+        try:
+            policies = self.backend.load_policies()
+            connections = self.backend.load_connections()
+        except Exception as exc:  # noqa: BLE001 - do not start with an unknown state
+            raise ValueError(
+                f"control-plane database is unreachable: {type(exc).__name__}: {exc}"
+            ) from exc
+        for rec in policies:
+            try:
+                policy = RiskPolicy.model_validate(rec["policy"])
+            except Exception:  # noqa: BLE001 - skip a corrupt row rather than loosen risk
+                continue
+            self._policies[str(rec["tenant_id"])] = policy
+        for rec in connections:
+            try:
+                conn = StoredConnection.from_record(rec)
+            except Exception:  # noqa: BLE001 - skip a corrupt row
+                continue
+            self._connections.setdefault(conn.tenant_id, {})[conn.connection_id] = conn
 
     # -- per-tenant objects -------------------------------------------------
     def kill_switch(self, tenant_id: str) -> KillSwitch:
@@ -74,6 +122,8 @@ class ControlPlane:
 
     def set_risk_policy(self, tenant_id: str, policy: RiskPolicy) -> RiskPolicy:
         with self._lock:
+            if self.backend is not None:
+                self.backend.save_policy(tenant_id, policy.model_dump(mode="json"))
             self._policies[tenant_id] = policy
             return policy
 
@@ -105,6 +155,8 @@ class ControlPlane:
             sandbox=bool(sandbox), has_passphrase=bool(passphrase),
         )
         with self._lock:
+            if self.backend is not None:
+                self.backend.save_connection(conn.to_record())
             self._connections.setdefault(tenant_id, {})[conn.connection_id] = conn
         self.audit(tenant_id).record(
             "connection_created",
@@ -125,6 +177,10 @@ class ControlPlane:
 
     def delete_connection(self, tenant_id: str, connection_id: str, actor: str) -> bool:
         with self._lock:
+            if self._connections.get(tenant_id, {}).get(connection_id) is None:
+                return False
+            if self.backend is not None:
+                self.backend.delete_connection(tenant_id, connection_id)
             conn = self._connections.get(tenant_id, {}).pop(connection_id, None)
         if conn is not None:
             self.audit(tenant_id).record(

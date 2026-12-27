@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from decimal import Decimal
 from pathlib import Path
@@ -355,14 +356,26 @@ def cmd_create_user(args) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     tenant = args.tenant or new_tenant_id()
-    store = UserStore(Path(args.data_dir) / "users.json")
+    backend = None
+    dsn = os.environ.get("BREEZY_DATABASE_URL", "").strip()
+    if dsn:
+        from .api.pgstore import PostgresBackend
+        try:
+            backend = PostgresBackend(dsn)
+            backend.init_schema()
+        except Exception as exc:  # noqa: BLE001 - report plainly
+            print(f"error: database unavailable: {type(exc).__name__}: {exc}",
+                  file=sys.stderr)
+            return 2
+    store = UserStore(Path(args.data_dir) / "users.json", backend=backend)
     try:
         store.add(UserAccount.create(username, tenant, role, pw, email=email))
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     print(f"account created: {username} <{email}> role={role.value} tenant={tenant}")
-    print(f"saved in {store.path} (password is stored only as a salted hash)")
+    where = "Supabase Postgres" if backend is not None else str(store.path)
+    print(f"saved in {where} (password is stored only as a salted hash)")
     return 0
 
 

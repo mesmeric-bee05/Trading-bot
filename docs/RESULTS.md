@@ -392,6 +392,15 @@ console first. All tested chat models on that account returned `ModelNotOpen`.
   tested at the API level.
 - `BREEZY_USERS` in `.env.local` stays as the bootstrap admin.
   `breezy create-user` can also add an account from the terminal.
+- **Supabase storage:** accounts, broker connections and risk limits are saved
+  in Supabase PostgreSQL (pooler `aws-1-eu-west-1`, Port 6543). On startup the
+  server reported `storage: supabase-postgres`. Login, sign-up, duplicate
+  rejection and a saved connection were checked through the API. The connection
+  was still there after a server restart. A test connection row held only
+  encrypted data (the plaintext secret did not appear in the table). The
+  publishable key could not read the tables (`permission denied`): row level
+  security is on and `anon` has no grants. The test rows were removed after
+  the check.
 
 ### Paper trading page
 

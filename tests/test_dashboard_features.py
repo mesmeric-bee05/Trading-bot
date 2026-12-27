@@ -83,9 +83,10 @@ def test_register_validation_duplicates_and_persistence(tmp_path, monkeypatch):
     assert STRONG not in text and "pbkdf2_sha256$" in text
 
 
-def test_create_user_cli(tmp_path):
+def test_create_user_cli(tmp_path, monkeypatch):
     from breezy_bot.cli import build_parser, main
 
+    monkeypatch.delenv("BREEZY_DATABASE_URL", raising=False)
     args = build_parser().parse_args([
         "create-user", "--username", "Alvin Macharia", "--email", "alvo4breezy@gmail.com",
         "--password", STRONG, "--data-dir", str(tmp_path / "data"),
