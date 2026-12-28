@@ -72,6 +72,7 @@ class PaperExchange(ExchangeConnector):
         self._positions: dict[str, Decimal] = {}
         self._prices: dict[str, Decimal] = {}
         self._orders: dict[str, _SimOrder] = {}
+        self._live_books: dict[str, tuple[Decimal, Decimal]] = {}
         self._fills: list[Fill] = []
         self._seq = 0
         self._connected = False
@@ -98,6 +99,21 @@ class PaperExchange(ExchangeConnector):
 
     def get_last_price(self, symbol: str) -> Optional[Decimal]:
         return self._prices.get(symbol)
+
+    def set_live_book(self, symbol: str, bid: Decimal, ask: Decimal) -> None:
+        """Use a live order-book quote (best bid / best ask) for taker execution."""
+        if bid > ZERO and ask > bid:
+            self._live_books[symbol] = (dec(bid), dec(ask))
+
+    def execution_price(self, symbol: str, side: Side, mid: Decimal, liquidity: str) -> Decimal:
+        """Price for a taker fill: live best ask/bid when set, else the cost model."""
+        book = self._live_books.get(symbol)
+        if book is None:
+            return self.costs.execution_price(side, mid, liquidity)
+        bid, ask = book
+        base = ask if side == Side.BUY else bid
+        slip = mid * self.costs.slippage_bps / Decimal(10_000) if liquidity == "taker" else ZERO
+        return base + slip if side == Side.BUY else base - slip
 
     # -- balances / positions ---------------------------------------------
     def get_balances(self) -> dict[str, Decimal]:
@@ -134,7 +150,7 @@ class PaperExchange(ExchangeConnector):
                 return ConnectorOrderResult(OrderAck.REJECT, error="insufficient balance")
             order.state = OrderState.ACKNOWLEDGED
             self._orders[client_order_id] = order
-            self._execute(order, self.costs.execution_price(side_enum, mid, "taker"), qty,
+            self._execute(order, self.execution_price(symbol, side_enum, mid, "taker"), qty,
                           "taker", utcnow())
             return ConnectorOrderResult(OrderAck.ACK, order.venue_order_id)
 
