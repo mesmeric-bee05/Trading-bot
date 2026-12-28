@@ -237,9 +237,14 @@ def test_assistant_status_and_test_endpoints(tmp_path, monkeypatch):
 def test_dashboard_page_has_new_pages_and_signup(tmp_path, monkeypatch):
     client = _client(tmp_path, monkeypatch)
     page = client.get("/").text
+    assert client.get("/assets/dashboard.css").status_code == 200
+    assert client.get("/assets/dashboard2.js").status_code == 200
+    js = client.get("/assets/dashboard.js").text + client.get("/assets/dashboard2.js").text
     for marker in ("Create account", "Paper trading", "All 10 markets", "Broker &amp; AI",
-                   "Verify on demo", "Test hosted AI", "Risk &amp; audit"):
+                   "Risk &amp; audit", "Test hosted AI", "Order book"):
         assert marker in page, marker
+    for marker in ("Verify on demo", "Update password", "Send reset link", "use_order_book"):
+        assert marker in js, marker
 
 
 def test_change_password_requires_current_and_updates_login(tmp_path, monkeypatch):
