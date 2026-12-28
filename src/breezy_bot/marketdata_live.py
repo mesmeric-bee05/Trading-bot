@@ -123,3 +123,36 @@ def fetch_from_any_venue(
         except Exception as exc:  # noqa: BLE001 - try the next public venue
             errors.append(f"{venue}: {type(exc).__name__}: {str(exc)[:120]}")
     raise RuntimeError("no venue returned data (" + "; ".join(errors) + ")")
+
+
+def fetch_order_book(
+    symbol: str = "BTC/USDT",
+    *,
+    venue: str = "okx",
+    limit: int = 20,
+) -> dict:
+    """Read the public spot order book for one market (no API keys needed).
+
+    Returns bids and asks as [[price, size], ...], best price first. Raises
+    ValueError for bad input and RuntimeError if the venue returns no book.
+    """
+    ccxt = _require_ccxt()
+    if venue not in ccxt.exchanges:
+        raise ValueError(f"unknown venue: {venue}")
+    limit = max(5, min(int(limit), 50))
+    ex = getattr(ccxt, venue)({"enableRateLimit": True, "options": {"defaultType": "spot"}})
+    ex.load_markets()
+    if symbol not in ex.markets:
+        raise ValueError(f"symbol {symbol} is not listed on {venue}")
+    book = ex.fetch_order_book(symbol, limit=limit)
+    bids = [[float(p), float(q)] for p, q, *_ in (book.get("bids") or [])][:limit]
+    asks = [[float(p), float(q)] for p, q, *_ in (book.get("asks") or [])][:limit]
+    if not bids or not asks:
+        raise RuntimeError("venue returned an empty order book")
+    return {
+        "venue": venue,
+        "symbol": symbol,
+        "timestamp": book.get("timestamp"),
+        "bids": bids,
+        "asks": asks,
+    }
