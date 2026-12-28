@@ -120,7 +120,71 @@ class UserStore:
         self.backend = backend
         self._lock = threading.RLock()
         self._users: dict[str, UserAccount] = {}
+        self._resets_path = self.path.with_name("reset_tokens.json")
+        self._resets: dict[str, dict[str, object]] = {}
+        self._load_resets()
         self._load()
+
+    # -- password reset tokens (hashed, single use, short lived) -----------
+    def _load_resets(self) -> None:
+        try:
+            if self._resets_path.exists():
+                raw = json.loads(self._resets_path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    self._resets = {str(k): v for k, v in raw.items() if isinstance(v, dict)}
+        except Exception:  # noqa: BLE001 - unreadable reset file starts empty
+            self._resets = {}
+
+    def _save_resets(self) -> None:
+        self._resets_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._resets_path.with_name(f".reset_tokens.{secrets.token_hex(4)}.tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(self._resets, fh, indent=2)
+        os.replace(tmp, self._resets_path)
+
+    @staticmethod
+    def _token_hash(token: str) -> str:
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    def create_reset_token(self, identifier: str, ttl_seconds: int = 1800) -> Optional[str]:
+        """Make a one-time reset token for an account that has an email address."""
+        user = self.find(identifier)
+        if user is None or not user.email:
+            return None
+        token = secrets.token_urlsafe(32)
+        now = time.time()
+        with self._lock:
+            self._resets = {
+                k: v for k, v in self._resets.items()
+                if float(v.get("expires_at", 0)) > now
+                and str(v.get("username", "")).casefold() != user.username.casefold()
+            }
+            self._resets[self._token_hash(token)] = {
+                "username": user.username, "email": user.email,
+                "expires_at": now + ttl_seconds,
+            }
+            self._save_resets()
+        return token
+
+    def reset_password_with_token(self, token: str, new_password: str) -> str:
+        """Use a reset token once to set a new password. Raises ValueError if invalid."""
+        key = self._token_hash(str(token or "").strip())
+        now = time.time()
+        with self._lock:
+            rec = self._resets.get(key)
+            if not rec:
+                raise ValueError("This reset link is invalid or has already been used.")
+            if float(rec.get("expires_at", 0)) <= now:
+                self._resets.pop(key, None)
+                self._save_resets()
+                raise ValueError("This reset link has expired. Request a new one.")
+            username = str(rec["username"])
+        self.set_password(username, new_password)
+        with self._lock:
+            self._resets.pop(key, None)
+            self._save_resets()
+        return username
 
     def _load(self) -> None:
         if self.backend is not None:
