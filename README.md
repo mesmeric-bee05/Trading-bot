@@ -69,7 +69,7 @@ account (name, email, password). The dashboard lets you:
 - choose 1-hour, 4-hour or daily bars, up to 5000 bars (2500 daily bars is about 6.8 years);
 - download the result as a CSV report (summary, trades, equity curve);
 - **run paper trading** on the same order path as the live engine and see fills, equity, risk rejections and reconciliation;
-- **test all 10 markets** (BTC, ETH, SOL, XRP, DOGE, ADA, AVAX, LINK, LTC, DOT) with a full backtest and promotion gate;
+- **test all 10 markets** (BTC, ETH, SOL, XRP, DOGE, ADA, AVX, LINK, LTC, DOT) with a full backtest and promotion gate;
 - **add OKX demo (testnet) keys** and press **Verify on demo** to check the order cycle from the browser;
 - ask the AI assistant to explain the numbers or the last result; **Test hosted AI** shows whether the hosted model is active;
 - check the risk limits and turn the kill switch on or off;
@@ -90,6 +90,26 @@ The command asks for the password without echoing it. To change the password of 
 ```bash
 .venv/bin/breezy set-password --user you@example.com --data-dir data
 ```
+
+Signed-in users can change their own password in the dashboard **Account** tab.
+The **Forgot password?** link emails a one-time reset link (valid for 30 minutes)
+when SMTP settings are present. Add these to `.env.local` and restart the server:
+
+```
+BREEZY_SMTP_HOST=smtp.gmail.com
+BREEZY_SMTP_PORT=587
+BREEZY_SMTP_USER=you@example.com
+BREEZY_SMTP_PASSWORD=your-app-password
+BREEZY_PUBLIC_URL=https://your-public-dashboard-url
+```
+
+Never commit `.env.local`. Use a Gmail app password, not your normal password.
+Without SMTP settings the dashboard says email is not set up and shows the safe
+fallback (change password while signed in, or admin `set-password`).
+
+The **Order book** tab shows the live public spot book (no API key, no order placed).
+In **Paper trading**, tick **Use live order book prices** to fill taker orders at the
+current best bid / ask from the live book plus slippage. It is still a simulation.
 
 To use a different port: `PORT=8080 bash scripts/run_local.sh` (Windows:
 `$env:PORT=8080` before running the PowerShell script). To stop the server,
