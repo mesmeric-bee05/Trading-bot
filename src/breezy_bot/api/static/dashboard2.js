@@ -4,6 +4,9 @@
     loadAudit, renderKill, showTab, refreshAll, loadStrategies, fillSymbols,
     showReset, clearSession } = BZ;
   let bookTimer = null;
+  // Called from the first script part (login and logout handlers).
+  window.enterApp = function () { return enterApp(); };
+  window.stopBookAuto = function () { return stopBookAuto(); };
   window.BZ2 = {
     stopBookAuto: function () { stopBookAuto(); },
     ensureBook: function () { if (!bookLoaded) loadOrderBook(false); },
