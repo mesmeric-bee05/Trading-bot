@@ -37,7 +37,7 @@ from ..connectors.verify import verify_adapter
 from ..marketdata import (
     candles_to_csv, check_candle_quality, load_candles_csv, synthetic_candles,
 )
-from ..marketdata_live import fetch_ohlcv_candles
+from ..marketdata_live import fetch_ohlcv_candles, fetch_order_book
 from ..observability import Metrics
 from ..runtime import PaperTradingEngine
 from ..security.rbac import Role, has_permission
@@ -47,6 +47,7 @@ from .auth import (
     AuthService, Session, UserAccount, UserStore, new_tenant_id,
     validate_new_account, verify_password,
 )
+from .mailer import email_configured, send_reset_email
 from .service import ControlPlane
 
 DASHBOARD_HTML = Path(__file__).parent / "static" / "dashboard.html"
@@ -121,6 +122,7 @@ class PaperRequest(BaseModel):
     symbol: str = Field(default="BTC/USDT", max_length=32)
     interval: str = Field(default="1h", max_length=8)
     starting_cash: Decimal = Field(default=Decimal("10000"), gt=0, le=Decimal("10000000"))
+    use_order_book: bool = False
 
 
 class MarketScanRequest(BaseModel):
@@ -131,6 +133,20 @@ class MarketScanRequest(BaseModel):
     bars: int = Field(default=2500, ge=1000, le=5000)
     symbols: Optional[list[str]] = Field(default=None, max_length=12)
     starting_cash: Decimal = Field(default=Decimal("10000"), gt=0, le=Decimal("10000000"))
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=1, max_length=256)
+
+
+class ForgotPasswordRequest(BaseModel):
+    identifier: str = Field(min_length=2, max_length=256)
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=256)
+    new_password: str = Field(min_length=1, max_length=256)
 
 
 class AssistantRequest(BaseModel):
@@ -217,6 +233,7 @@ def build_app(
     store.seed(users)
     login_limiter: dict[str, TokenBucket] = {}
     register_limiter: dict[str, TokenBucket] = {}
+    forgot_limiter: dict[str, TokenBucket] = {}
     api_limiter: dict[str, TokenBucket] = {}
 
     # API docs are off by default: the live schema is not public on a deployed server.
@@ -328,10 +345,75 @@ def build_app(
         app_metrics.inc("accounts_created_total")
         return {"access_token": token, "token_type": "bearer", "expires_in": auth.ttl}
 
+    @app.post("/api/v1/auth/forgot")
+    def forgot_password(req: ForgotPasswordRequest, request: Request) -> dict[str, Any]:
+        """Email a one-time reset link. The reply is the same for every address."""
+        ip = client_ip(request)
+        bucket = forgot_limiter.setdefault(ip, TokenBucket(rate=10 / 600.0, capacity=10))
+        if not bucket.try_acquire():
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                                "too many reset requests; try again later")
+        generic = "If an account matches that email, a reset link is on its way. Check your inbox and spam folder."
+        if not email_configured():
+            return {"sent": False, "delivery": "not_configured",
+                    "message": "Email sending is not set up on this server yet. "
+                               "Sign in and use Account > Change password, or ask the admin to run breezy set-password."}
+        token = store.create_reset_token(req.identifier.strip())
+        if token is not None:
+            user = store.find(req.identifier.strip())
+            base = os.environ.get("BREEZY_PUBLIC_URL", "").strip() or str(request.base_url).rstrip("/")
+            link = f"{base}/?reset={token}"
+            try:
+                send_reset_email(user.email, user.username, link)  # type: ignore[union-attr]
+            except Exception as exc:  # noqa: BLE001 - mail server failure must not leak user data
+                plane.audit(user.tenant_id).record(  # type: ignore[union-attr]
+                    "password_reset_email_failed", {"error": type(exc).__name__},
+                    tenant_id=user.tenant_id, actor=user.username,  # type: ignore[union-attr]
+                )
+        return {"sent": True, "delivery": "email", "message": generic}
+
+    @app.post("/api/v1/auth/reset")
+    def reset_password(req: ResetPasswordRequest) -> dict[str, Any]:
+        """Set a new password from a one-time reset link token."""
+        try:
+            username = store.reset_password_with_token(req.token, req.new_password)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        user = store.find(username)
+        if user is not None:
+            plane.audit(user.tenant_id).record(
+                "password_reset", {"username": user.username},
+                tenant_id=user.tenant_id, actor=user.username,
+            )
+        return {"reset": True, "message": "Password changed. Sign in with your new password."}
+
     @app.get("/api/v1/me")
     def me(ctx: RequestContext = Depends(get_ctx)) -> dict[str, str]:
-        return {"username": ctx.session.username, "tenant_id": ctx.session.tenant_id,
+        user = store.find(ctx.session.username)
+        body = {"username": ctx.session.username, "tenant_id": ctx.session.tenant_id,
                 "role": ctx.session.role.value}
+        if user is not None and user.email:
+            body["email"] = user.email
+        return body
+
+    @app.post("/api/v1/me/password")
+    def change_password(req: ChangePasswordRequest,
+                        ctx: RequestContext = Depends(get_ctx)) -> dict[str, Any]:
+        """Change the signed-in user's own password. Needs the current password."""
+        user = store.find(ctx.session.username)
+        if user is None or not verify_password(req.current_password, user.password_hash):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Current password is wrong.")
+        try:
+            updated = store.set_password(user.username, req.new_password)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        plane.audit(user.tenant_id).record(
+            "password_changed", {"username": user.username},
+            tenant_id=user.tenant_id, actor=user.username,
+        )
+        token = auth.issue(updated)
+        return {"changed": True, "access_token": token, "token_type": "bearer",
+                "expires_in": auth.ttl}
 
     # -- connections -------------------------------------------------------
     @app.post("/api/v1/connections", status_code=201)
@@ -535,6 +617,39 @@ def build_app(
             "report_csv": report_csv,
         }
 
+    # -- public order book (read-only market data) -------------------------
+    @app.get("/api/v1/market/orderbook")
+    def market_orderbook(venue: str = "okx", symbol: str = "BTC/USDT", limit: int = 20,
+                         ctx: RequestContext = Depends(get_ctx)):
+        require(ctx, "backtests:run")
+        if len(symbol) > 32 or not (3 <= len(symbol) <= 32 and "/" in symbol
+                                    and all(ch.isalnum() or ch in "/-_." for ch in symbol)):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid symbol")
+        if not venue.replace("_", "").replace("-", "").isalnum() or len(venue) > 32:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid venue")
+        try:
+            book = fetch_order_book(symbol, venue=venue.lower(), limit=limit)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001 - venue or network failure
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY,
+                f"order book fetch failed: {type(exc).__name__}",
+            ) from exc
+        bids, asks = book["bids"], book["asks"]
+        best_bid, best_ask = bids[0][0], asks[0][0]
+        mid = (best_bid + best_ask) / 2.0
+        spread = best_ask - best_bid
+        return {
+            "venue": book["venue"], "symbol": book["symbol"],
+            "timestamp": book["timestamp"], "bids": bids, "asks": asks,
+            "best_bid": best_bid, "best_ask": best_ask,
+            "mid": mid, "spread": spread,
+            "spread_pct": (spread / mid * 100.0) if mid else None,
+            "note": ("Public spot order book (read-only market data). No order is placed. "
+                     "Depth is the top levels only and may change quickly."),
+        }
+
     # -- paper trading -----------------------------------------------------
     @app.post("/api/v1/paper/run")
     def run_paper_api(req: PaperRequest, ctx: RequestContext = Depends(get_ctx)):
@@ -549,8 +664,17 @@ def build_app(
             strat = make_strategy(req.strategy, req.params)
             policy = plane.risk_policy(ctx.session.tenant_id)
             audit = plane.audit(ctx.session.tenant_id)
+            from ..connectors.paper import PaperExchange
+            connector = PaperExchange(starting_cash=req.starting_cash)
+            book_used = None
+            if req.use_order_book:
+                live = fetch_order_book(req.symbol, venue=req.venue, limit=5)
+                connector.set_live_book(req.symbol, Decimal(str(live["bids"][0][0])),
+                                        Decimal(str(live["asks"][0][0])))
+                book_used = {"bid": live["bids"][0][0], "ask": live["asks"][0][0],
+                             "venue": live["venue"], "symbol": live["symbol"]}
             engine = PaperTradingEngine(strat, policy, starting_cash=req.starting_cash,
-                                        audit=audit)
+                                        connector=connector, audit=audit)
             result = engine.run(candles)
         except (ValueError, KeyError) as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
@@ -589,10 +713,13 @@ def build_app(
             "equity_curve": _curve_points(list(result.equity_curve)),
             "reconciliation": {"ok": bool(recon.ok), "message": recon.message} if recon else None,
             "audit_chain_ok": bool(audit_ok),
+            "order_book": book_used,
             "note": (
                 "Paper trading uses the same risk engine and order manager as the live path, "
-                "with a simulated venue (spread, fees, slippage). A simulation is not a forecast "
-                "or evidence of profit. Live trading is off."
+                "with a simulated venue (spread, fees, slippage). "
+                + ("Taker fills use the current live best bid / best ask from the order book "
+                   "plus slippage. " if book_used else "")
+                + "A simulation is not a forecast or evidence of profit. Live trading is off."
             ),
         }
         plane.audit(ctx.session.tenant_id).record(
