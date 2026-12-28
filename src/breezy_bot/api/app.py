@@ -301,6 +301,11 @@ def build_app(
         return FileResponse(STATIC_DIR / "dashboard.js",
                             media_type="application/javascript; charset=utf-8")
 
+    @app.get("/assets/dashboard2.js", include_in_schema=False)
+    def dashboard_js2() -> FileResponse:
+        return FileResponse(STATIC_DIR / "dashboard2.js",
+                            media_type="application/javascript; charset=utf-8")
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__,
