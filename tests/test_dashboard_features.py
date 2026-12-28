@@ -240,3 +240,88 @@ def test_dashboard_page_has_new_pages_and_signup(tmp_path, monkeypatch):
     for marker in ("Create account", "Paper trading", "All 10 markets", "Broker &amp; AI",
                    "Verify on demo", "Test hosted AI", "Risk &amp; audit"):
         assert marker in page, marker
+
+
+def test_change_password_requires_current_and_updates_login(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    r = client.post("/api/v1/auth/register", json={
+        "username": "Change User", "email": "change@example.com", "password": "OldPassw0rd!1"})
+    assert r.status_code == 201, r.text
+    h = {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+    bad = client.post("/api/v1/me/password", headers=h, json={
+        "current_password": "WrongPassw0rd!1", "new_password": "NewPassw0rd!2"})
+    assert bad.status_code == 400 and "Current password" in bad.json()["detail"]
+
+    weak = client.post("/api/v1/me/password", headers=h, json={
+        "current_password": "OldPassw0rd!1", "new_password": "short"})
+    assert weak.status_code == 400
+
+    ok = client.post("/api/v1/me/password", headers=h, json={
+        "current_password": "OldPassw0rd!1", "new_password": "NewPassw0rd!2"})
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["changed"] is True and ok.json()["access_token"]
+    assert client.post("/api/v1/auth/login", json={
+        "username": "change@example.com", "password": "OldPassw0rd!1"}).status_code == 401
+    assert client.post("/api/v1/auth/login", json={
+        "username": "change@example.com", "password": "NewPassw0rd!2"}).status_code == 200
+    audit = client.get("/api/v1/audit?limit=20", headers=h).json()
+    assert any(e.get("event_type") == "password_changed" for e in audit["entries"])
+
+
+def test_password_reset_link_token_is_single_use(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    r = client.post("/api/v1/auth/register", json={
+        "username": "Reset User", "email": "reset@example.com", "password": "OldPassw0rd!1"})
+    assert r.status_code == 201, r.text
+    # Without SMTP settings the server says email is not set up.
+    client.app.state.email_off = True
+    monkeypatch.delenv("BREEZY_SMTP_HOST", raising=False)
+    f = client.post("/api/v1/auth/forgot", json={"identifier": "reset@example.com"})
+    assert f.status_code == 200 and f.json()["delivery"] == "not_configured"
+
+    sent = []
+    monkeypatch.setenv("BREEZY_SMTP_HOST", "smtp.example.com")
+    monkeypatch.setattr("breezy_bot.api.app.send_reset_email",
+                        lambda to, name, link: sent.append((to, link)) or True)
+    f = client.post("/api/v1/auth/forgot", json={"identifier": "reset@example.com"})
+    assert f.status_code == 200 and f.json()["sent"] is True
+    assert sent and sent[0][0] == "reset@example.com" and "?reset=" in sent[0][1]
+    token = sent[0][1].split("?reset=")[1]
+    # unknown address gets the same reply and sends no mail
+    assert client.post("/api/v1/auth/forgot", json={"identifier": "nobody@example.com"}).json()["message"] == f.json()["message"]
+    assert len(sent) == 1
+
+    ok = client.post("/api/v1/auth/reset", json={"token": token, "new_password": "NewPassw0rd!2"})
+    assert ok.status_code == 200, ok.text
+    again = client.post("/api/v1/auth/reset", json={"token": token, "new_password": "Another1!Pass"})
+    assert again.status_code == 400
+    assert client.post("/api/v1/auth/login", json={
+        "username": "reset@example.com", "password": "NewPassw0rd!2"}).status_code == 200
+
+
+def test_paper_trading_can_use_live_order_book_prices(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    h = _auth(client, "admin", "password123")
+    seen = {}
+
+    def fake_book(symbol, venue="okx", limit=5):
+        seen.update(symbol=symbol, venue=venue)
+        return {"venue": venue, "symbol": symbol, "timestamp": 1,
+                "bids": [[100.0, 1.0]], "asks": [[101.0, 1.0]]}
+
+    monkeypatch.setattr("breezy_bot.api.app.fetch_order_book", fake_book)
+    r = client.post("/api/v1/paper/run", headers=h, json={
+        "strategy": "buy_and_hold", "source": "synthetic", "symbol": "BTC/USDT",
+        "interval": "1d", "bars": 400, "use_order_book": True})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert seen == {"symbol": "BTC/USDT", "venue": "okx"}
+    assert body["order_book"]["bid"] == 100.0 and body["order_book"]["ask"] == 101.0
+    assert "order book" in body["note"]
+    # Without the toggle no order book is fetched.
+    seen.clear()
+    r2 = client.post("/api/v1/paper/run", headers=h, json={
+        "strategy": "buy_and_hold", "source": "synthetic", "symbol": "BTC/USDT",
+        "interval": "1d", "bars": 400})
+    assert r2.status_code == 200 and r2.json()["order_book"] is None and not seen
