@@ -22,10 +22,16 @@ database, git repository and promotion gate. Live trading remains off.
    `tests/test_dashboard_features.py` and `tests/test_supabase_store.py` used the
    owner's real password and email in commits `6f86889` and `6f64430`. The
    repository `mesmeric-bee05/Trading-bot` is public. The current files are fixed
-   and use test-only values. The old commits still contain the password until the
-   history is rewritten.
-   **Action for the owner:** change the dashboard password and the Supabase
-   database password now. Do not reuse them.
+   and use test-only values.
+   **Status 28 December 2026:** the dashboard password was changed (the old one
+   no longer logs in) and the password was removed from every git commit before
+   the force push. `breezy set-password` changes an account password from the
+   terminal. **Still open:** the Supabase database password cannot be changed
+   from SQL (only a superuser can); reset it in the Supabase dashboard
+   (Project Settings → Database → Reset database password), then update
+   `BREEZY_DATABASE_URL` in `.env.local` and restart the server. Do not reuse
+   the old password. Force-pushing does not remove cached copies of old commits:
+   the password was public, so rotating it is the real fix.
 2. **Medium — API docs were public.**
    `/docs`, `/redoc` and `/openapi.json` answered without a token and described
    every route. These are now off by default; `BREEZY_ENABLE_DOCS=1` turns them
@@ -35,7 +41,9 @@ database, git repository and promotion gate. Live trading remains off.
    design and is not a server fault.
 4. **Info — access token in the git remote URL.**
    The push remote URL in `.git/config` holds a GitHub token. It is not in the
-   repository tree, but it appeared in chat earlier. Rotate it.
+   repository tree, but it appeared in chat earlier. **Status 28 December 2026:**
+   the remote URL no longer holds the token. Create a new token in GitHub and
+   delete the old one (Settings → Developer settings → Personal access tokens).
 
 ## Known limits (not defects)
 

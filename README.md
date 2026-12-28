@@ -85,7 +85,11 @@ An administrator can also create an account from the terminal:
 .venv/bin/breezy create-user --username "Full Name" --email you@example.com --data-dir data
 ```
 
-The command asks for the password without echoing it.
+The command asks for the password without echoing it. To change the password of an existing account:
+
+```bash
+.venv/bin/breezy set-password --user you@example.com --data-dir data
+```
 
 To use a different port: `PORT=8080 bash scripts/run_local.sh` (Windows:
 `$env:PORT=8080` before running the PowerShell script). To stop the server,

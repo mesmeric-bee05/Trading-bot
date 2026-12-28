@@ -189,6 +189,23 @@ class UserStore:
             self._users[key] = user
             self._save()
 
+    def set_password(self, identifier: str, new_password: str) -> UserAccount:
+        """Replace the password hash of an existing account (by username or email)."""
+        user = self.find(identifier)
+        if user is None:
+            raise ValueError("account not found")
+        validate_new_account(user.username, user.email, new_password)
+        updated = UserAccount(
+            username=user.username, tenant_id=user.tenant_id, role=user.role,
+            password_hash=hash_password(new_password), email=user.email,
+        )
+        with self._lock:
+            if self.backend is not None:
+                self.backend.upsert_user(updated.to_record())  # type: ignore[attr-defined]
+            self._users[user.username.casefold()] = updated
+            self._save()
+        return updated
+
     def find(self, identifier: str) -> Optional[UserAccount]:
         """Find by username or email, case-insensitive."""
         key = " ".join(str(identifier or "").split()).casefold()

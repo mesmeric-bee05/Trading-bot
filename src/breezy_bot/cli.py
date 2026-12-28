@@ -379,6 +379,34 @@ def cmd_create_user(args) -> int:
     return 0
 
 
+def cmd_set_password(args) -> int:
+    from .api.auth import UserStore
+
+    backend = None
+    dsn = os.environ.get("BREEZY_DATABASE_URL", "").strip()
+    if dsn:
+        from .api.pgstore import PostgresBackend
+        try:
+            backend = PostgresBackend(dsn)
+        except Exception as exc:  # noqa: BLE001 - report plainly
+            print(f"error: database unavailable: {type(exc).__name__}: {exc}",
+                  file=sys.stderr)
+            return 2
+    store = UserStore(Path(args.data_dir) / "users.json", backend=backend)
+    password = args.password
+    if not password:
+        import getpass
+        password = getpass.getpass("New password: ")
+    try:
+        user = store.set_password(args.user, password)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    where = "Supabase Postgres" if backend is not None else str(store.path)
+    print(f"password changed for: {user.username} <{user.email}> in {where}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="breezy", description="Breezy Trading Bot CLI (paper first)")
     sub = p.add_subparsers(dest="command", required=True)
@@ -460,6 +488,12 @@ def build_parser() -> argparse.ArgumentParser:
     cu.add_argument("--tenant", default=None, help="workspace id (one is generated if omitted)")
     cu.add_argument("--data-dir", default="data")
     cu.set_defaults(func=cmd_create_user)
+
+    sp = sub.add_parser("set-password", help="change the password of an existing account")
+    sp.add_argument("--user", required=True, help="username or email of the account")
+    sp.add_argument("--password", default=None, help="new password (asked on the terminal if omitted)")
+    sp.add_argument("--data-dir", default="data")
+    sp.set_defaults(func=cmd_set_password)
     return p
 
 
