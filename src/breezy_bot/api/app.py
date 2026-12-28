@@ -50,7 +50,8 @@ from .auth import (
 from .mailer import email_configured, send_reset_email
 from .service import ControlPlane
 
-DASHBOARD_HTML = Path(__file__).parent / "static" / "dashboard.html"
+STATIC_DIR = Path(__file__).parent / "static"
+DASHBOARD_HTML = STATIC_DIR / "dashboard.html"
 
 PERIODS: dict[str, float] = {"1h": 8760.0, "4h": 2190.0, "1d": 365.0}
 SCAN_SYMBOLS: list[str] = [
@@ -290,6 +291,15 @@ def build_app(
     @app.get("/", include_in_schema=False)
     def dashboard() -> FileResponse:
         return FileResponse(DASHBOARD_HTML, media_type="text/html; charset=utf-8")
+
+    @app.get("/assets/dashboard.css", include_in_schema=False)
+    def dashboard_css() -> FileResponse:
+        return FileResponse(STATIC_DIR / "dashboard.css", media_type="text/css; charset=utf-8")
+
+    @app.get("/assets/dashboard.js", include_in_schema=False)
+    def dashboard_js() -> FileResponse:
+        return FileResponse(STATIC_DIR / "dashboard.js",
+                            media_type="application/javascript; charset=utf-8")
 
     @app.get("/health")
     def health() -> dict[str, str]:
