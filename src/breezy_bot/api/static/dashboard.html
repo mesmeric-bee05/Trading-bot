@@ -52,18 +52,19 @@
         <div class="forgot-row"><button type="button" class="link-btn" id="forgot-link">Forgot password?</button></div>
         <button class="primary" type="submit" id="login-btn">Sign in</button>
         <p class="msg" id="login-msg"></p>
-        <div id="forgot-box" class="help-box hidden">
-          <strong style="color:#e2e8f0;">Reset your password</strong><br>
-          Enter your account email. We send a one-time link that expires in 30 minutes.
-          <form id="forgot-form" style="margin-top:10px; display:flex; flex-direction:column; gap:8px;">
-            <input id="forgot-id" type="text" autocomplete="email" required maxlength="254" placeholder="you@example.com" aria-label="Account email">
-            <button class="primary" type="submit" id="forgot-btn" style="width:100%;">Send reset link</button>
-          </form>
-          <p class="msg" id="forgot-msg"></p>
-          <span class="muted">If email is not set up on this server, sign in and open <strong>Account → Change password</strong>,
-          or ask the admin to run <code>breezy set-password</code>.</span>
-        </div>
       </form>
+
+      <div id="forgot-box" class="help-box hidden">
+        <strong style="color:#e2e8f0;">Reset your password</strong><br>
+        Enter your account email. We send a one-time link that expires in 30 minutes.
+        <form id="forgot-form" style="margin-top:10px; display:flex; flex-direction:column; gap:8px;">
+          <input id="forgot-id" type="text" autocomplete="email" required maxlength="254" placeholder="you@example.com" aria-label="Account email">
+          <button class="primary" type="submit" id="forgot-btn" style="width:100%;">Send reset link</button>
+        </form>
+        <p class="msg" id="forgot-msg"></p>
+        <span class="muted">If email is not set up on this server, sign in and open <strong>Account → Change password</strong>,
+        or ask the admin to run <code>breezy set-password</code>.</span>
+      </div>
 
       <form id="register-form" class="hidden" autocomplete="on">
         <label class="field">Full name or username
@@ -230,7 +231,7 @@
           <h2>AI assistant</h2>
           <p class="hint">Ask about the numbers, the risk rules, the testnet steps, or the last result.
             Answers explain the tool only; they are not trading advice. Without an active hosted model it uses built-in explanations.</p>
-          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px;">
+          <div style="display:flex; gap:8px; align-items: center; flex-wrap:wrap; margin-bottom:12px;">
             <span class="pill" data-ai-status>Checking AI…</span>
             <button type="button" data-ai-test-btn>Test hosted AI</button>
           </div>
