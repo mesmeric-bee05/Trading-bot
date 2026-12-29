@@ -227,21 +227,6 @@
           <p class="hint" id="bt-note" style="margin:12px 0 0;"></p>
         </section>
 
-        <section class="card">
-          <h2>AI assistant</h2>
-          <p class="hint">Ask about the numbers, the risk rules, the testnet steps, or the last result.
-            Answers explain the tool only; they are not trading advice. Without an active hosted model it uses built-in explanations.</p>
-          <div style="display:flex; gap:8px; align-items: center; flex-wrap:wrap; margin-bottom:12px;">
-            <span class="pill" data-ai-status>Checking AI…</span>
-            <button type="button" data-ai-test-btn>Test hosted AI</button>
-          </div>
-          <div class="row-actions" style="margin-top:0;">
-            <input id="asst-q" maxlength="1000" placeholder="Example: Explain the last result in plain words">
-            <button class="primary" id="asst-ask" type="button">Ask</button>
-          </div>
-          <p class="hint" id="asst-status" style="margin:10px 0 0;"></p>
-          <div id="asst-answer" style="white-space:pre-wrap; font-size:13.5px; line-height:1.65; margin-top:10px;"></div>
-        </section>
       </div>
 
       <!-- ============ PAPER TRADING ============ -->
@@ -525,6 +510,18 @@
             <code>BREEZY_LLM_API_KEY</code> and <code>BREEZY_LLM_MODEL</code> set, then press “Test hosted AI”.
             <code>mode: llm</code> means the hosted model answered.
           </div>
+        </section>
+
+        <section class="card">
+          <h2>AI assistant</h2>
+          <p class="hint">Ask about the numbers, the risk rules, the testnet steps, or the last result.
+            Answers explain the tool only; they are not trading advice. Without an active hosted model it uses built-in explanations.</p>
+          <div class="row-actions" style="margin-top:0;">
+            <input id="asst-q" maxlength="1000" placeholder="Example: Explain the last result in plain words">
+            <button class="primary" id="asst-ask" type="button">Ask</button>
+          </div>
+          <p class="hint" id="asst-status" style="margin:10px 0 0;"></p>
+          <div id="asst-answer" style="white-space:pre-wrap; font-size:13.5px; line-height:1.65; margin-top:10px;"></div>
         </section>
       </div>
 
