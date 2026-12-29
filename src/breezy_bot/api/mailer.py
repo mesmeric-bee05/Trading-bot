@@ -20,17 +20,23 @@ from email.message import EmailMessage
 
 
 def email_configured() -> bool:
-    return bool(os.environ.get("BREEZY_SMTP_HOST", "").strip())
+    host = os.environ.get("BREEZY_SMTP_HOST", "").strip()
+    if not host:
+        return False
+    user = os.environ.get("BREEZY_SMTP_USER", "").strip()
+    password = os.environ.get("BREEZY_SMTP_PASSWORD", "")
+    # A host with a user but no password cannot log in; treat it as not set up.
+    return bool(password) or not user
 
 
 def send_reset_email(to_address: str, name: str, link: str) -> bool:
     """Send the reset link by SMTP. Returns False when email is not configured."""
     host = os.environ.get("BREEZY_SMTP_HOST", "").strip()
-    if not host:
-        return False
-    port = int(os.environ.get("BREEZY_SMTP_PORT", "587").strip() or "587")
     user = os.environ.get("BREEZY_SMTP_USER", "").strip()
     password = os.environ.get("BREEZY_SMTP_PASSWORD", "")
+    if not host or (user and not password):
+        return False
+    port = int(os.environ.get("BREEZY_SMTP_PORT", "587").strip() or "587")
     sender = os.environ.get("BREEZY_SMTP_FROM", "").strip() or user or "no-reply@localhost"
     msg = EmailMessage()
     msg["Subject"] = "Breezy Trading Bot: reset your password"
