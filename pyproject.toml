@@ -13,6 +13,10 @@ dependencies = [
     "pydantic>=2.6,<3",
     "PyYAML>=6.0",
     "cryptography>=42",
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "httpx>=0.27",
+    "psycopg[binary]>=3.2",
 ]
 
 [project.optional-dependencies]
@@ -37,7 +41,10 @@ breezy = "breezy_bot.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-breezy_bot = ["api/static/*.html"]
+breezy_bot = ["api/static/*"]
+
+[tool.vercel]
+entrypoint = "main:app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
