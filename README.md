@@ -191,7 +191,8 @@ Run more symbols (repeat for each market):
 .venv/bin/breezy fetch-data --venue okx --symbol ETH/USDT --interval 1d --bars 2500
 .venv/bin/breezy backtest --strategy regime_trend --csv data/market/okx_ETHUSDT_1d.csv \
   --symbol ETH/USDT --interval 1d
-.venv/bin/breezy validate --strategy regime_trend --source live --bars 2400
+.venv/bin/breezy validate --strategy regime_trend --csv data/market/okx_ETHUSDT_1d.csv \
+  --symbol ETH/USDT --interval 1d
 ```
 
 All ten tested markets get `REJECT`; the table is in
