@@ -496,7 +496,7 @@
 
         <section class="card">
           <h2>Hosted AI</h2>
-          <p class="hint">The assistant uses a hosted language model when the server has a key and an activated model.
+          <p class="hint">The assistant uses a hosted language model when the server has a key and a working model.
             Otherwise it gives built-in answers. The key stays on the server and is never sent to the browser.</p>
           <div style="display:flex; gap:8px; align-items: center; flex-wrap:wrap; margin-bottom:12px;">
             <span class="pill" data-ai-status>Checking AI…</span>
@@ -505,10 +505,11 @@
           <p class="hint" id="ai-detail" style="margin:0 0 12px;"></p>
           <div id="ai-test-result" class="hint" style="white-space:pre-wrap; margin:0;"></div>
           <div class="banner" style="margin:14px 0 0;">
-            <strong>To activate a BytePlus ModelArk model:</strong> open the ModelArk console, switch on a chat model
-            (for example <code>deepseek-v4-1-flash-261214</code>), restart <code>breezy serve</code> with
-            <code>BREEZY_LLM_API_KEY</code> and <code>BREEZY_LLM_MODEL</code> set, then press “Test hosted AI”.
-            <code>mode: llm</code> means the hosted model answered.
+            <strong>To set up a hosted model:</strong> put <code>BREEZY_LLM_API_KEY</code> in <code>.env.local</code>
+            (an OpenRouter <code>sk-or-</code> key needs no credit; default model <code>openrouter/free</code>;
+            other OpenAI-compatible keys also work), set <code>BREEZY_LLM_MODEL</code> for another model,
+            restart <code>breezy serve</code>, then press “Test hosted AI”. <code>mode: llm</code> means the model
+            answered. If a free model is busy, built-in answers are used.
           </div>
         </section>
 
