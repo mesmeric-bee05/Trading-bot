@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap");
   /* ============================================================
      Breezy Trading Bot · Dashboard theme
      Dark "ink & emerald" research terminal.
@@ -118,16 +119,16 @@
   }
   .auth-hero > * { position: relative; z-index: 1; }
   .auth-hero .brand { margin-bottom: 0; }
-  .hero-badge {
-    display: inline-flex; align-items: center; gap: 8px;
+  .hero-copy::before {
+    content: "\25CF\00A0 Research workspace \00B7 Paper trading \00B7 Live trading off";
+    display: flex; align-items: center; width: fit-content;
     font-size: 11.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
     color: var(--accent); background: rgba(46, 230, 166, .08);
     border: 1px solid rgba(46, 230, 166, .25); border-radius: 999px;
-    padding: 7px 14px; width: fit-content;
+    padding: 7px 14px;
   }
-  .hero-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px currentColor; }
   .hero-copy h2 { font-family: var(--display); font-size: clamp(30px, 3.6vw, 46px); line-height: 1.1; margin: 20px 0 16px; letter-spacing: -.03em; font-weight: 600; }
-  .hero-copy h2 em { font-style: normal; background: linear-gradient(100deg, #2ee6a6, #6cb6ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero-copy h2 { background: linear-gradient(100deg, #f4f8fd 30%, #8ff2d2 75%, #8fc7ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .hero-copy p { color: var(--muted); max-width: 48ch; margin: 0; font-size: 15.5px; line-height: 1.65; }
   .hero-list { list-style: none; padding: 0; margin: 30px 0 0; display: grid; gap: 10px; }
   .hero-list li {
