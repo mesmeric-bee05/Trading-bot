@@ -92,20 +92,51 @@ The command asks for the password without echoing it. To change the password of 
 ```
 
 Signed-in users can change their own password in the dashboard **Account** tab.
+
+### Turn on password reset emails (SMTP)
+
 The **Forgot password?** link emails a one-time reset link (valid for 30 minutes)
-when SMTP settings are present. Add these to `.env.local` and restart the server:
+when SMTP settings are present. Without SMTP settings the dashboard says email is
+not set up and shows the safe fallback (change password while signed in, or admin
+`set-password`).
+
+Follow these steps to turn on reset emails with Gmail. The same steps are in
+[docs/SMTP.md](docs/SMTP.md).
+
+1. Open your Google Account at `https://myaccount.google.com/security`.
+2. Turn on **2-Step Verification** if it is off. Gmail app passwords need it.
+3. Open `https://myaccount.google.com/apppasswords`. Type a name such as
+   `Breezy Trading Bot` and press **Create**.
+4. Copy the 16-character app password. Do not use your normal Gmail password.
+5. Add these lines to `.env.local` (local run) or to the Vercel project
+   environment variables (hosted run):
 
 ```
 BREEZY_SMTP_HOST=smtp.gmail.com
 BREEZY_SMTP_PORT=587
 BREEZY_SMTP_USER=you@example.com
-BREEZY_SMTP_PASSWORD=your-app-password
+BREEZY_SMTP_PASSWORD=your-16-character-app-password
+BREEZY_SMTP_FROM=you@example.com
 BREEZY_PUBLIC_URL=https://your-public-dashboard-url
 ```
 
-Never commit `.env.local`. Use a Gmail app password, not your normal password.
-Without SMTP settings the dashboard says email is not set up and shows the safe
-fallback (change password while signed in, or admin `set-password`).
+6. Restart the local server (`bash scripts/run_local.sh`) or press **Redeploy**
+   in Vercel so the new values load.
+7. Open the dashboard, press **Forgot password?**, enter your account email and
+   press **Send reset link**. Check your inbox for the link.
+8. Open the link and set a new password. Each link works once and expires in
+   30 minutes.
+
+Notes:
+
+- `BREEZY_PUBLIC_URL` must be the public address of the dashboard, for example
+  `https://trd-bot-alpha.vercel.app`. The reset link is built from it.
+- Never commit `.env.local`. Keep the app password out of git, chat and logs.
+- If the email does not arrive, check the spam folder, check that
+  `BREEZY_SMTP_USER` and `BREEZY_SMTP_FROM` use the same Gmail address, and check
+  that the app password has 16 characters with no spaces.
+- Other SMTP providers work too. Set `BREEZY_SMTP_HOST` and `BREEZY_SMTP_PORT`
+  to your provider's values. Port 587 uses STARTTLS. Port 465 uses SSL.
 
 The **Order book** tab shows the live public spot book (no API key, no order placed).
 In **Paper trading**, tick **Use live order book prices** to fill taker orders at the
@@ -439,6 +470,7 @@ docs/                         Architecture, research, security, validation, runb
 - [docs/VALIDATION.md](docs/VALIDATION.md): testing protocol, gate thresholds, how to promote a strategy, what is not proven.
 - [docs/RESULTS.md](docs/RESULTS.md): plain-language explanation of the real-data backtest, longer-history run, validation, paper trading, and adapter verification results.
 - [docs/TESTNET.md](docs/TESTNET.md): step-by-step guide to create OKX demo-trading keys and run the testnet order-cycle check.
+- [docs/SMTP.md](docs/SMTP.md): step-by-step guide to turn on password reset emails (SMTP).
 - [docs/RUNBOOK.md](docs/RUNBOOK.md): alerts, incident procedures, maintenance cadence.
 - [docs/ROADMAP.md](docs/ROADMAP.md): phased plan from paper to paid pilot, and how to approach the UVP innovations realistically.
 
