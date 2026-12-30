@@ -146,6 +146,78 @@ def test_assistant_byteplus_defaults_and_provider_error(monkeypatch):
     assert r2["error"].startswith("ModelNotOpen")
 
 
+def test_assistant_openrouter_defaults(monkeypatch):
+    monkeypatch.setenv("BREEZY_LLM_BASE_URL", "")
+    monkeypatch.setenv("BREEZY_LLM_MODEL", "")
+    seen = {}
+
+    class FakeResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": "OpenRouter answer."}}]}
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        seen.update(url=url, headers=headers, model=json["model"])
+        return FakeResp()
+
+    r = answer_question("What does Sharpe mean?", {}, api_key="sk-or-v1-test",
+                        poster=fake_post)
+    assert r["mode"] == "llm" and r["answer"] == "OpenRouter answer."
+    assert seen["url"] == "https://openrouter.ai/api/v1/chat/completions"
+    assert seen["model"] == "openrouter/free"
+    assert "HTTP-Referer" in seen["headers"]
+    # An explicit base URL or model still wins.
+    r2 = answer_question("What does Sharpe mean?", {}, api_key="sk-or-v1-test",
+                         base_url="https://example.invalid/v1", model="x/y:free",
+                         poster=fake_post)
+    assert r2["mode"] == "llm"
+    assert seen["url"] == "https://example.invalid/v1/chat/completions"
+    assert seen["model"] == "x/y:free"
+
+    from breezy_bot.api.assistant import provider_status
+    monkeypatch.setenv("BREEZY_LLM_API_KEY", "sk-or-v1-test")
+    st = provider_status()
+    assert st["provider"] == "openrouter" and st["configured"] is True
+    assert st["base_url"] == "https://openrouter.ai/api/v1"
+    assert st["model"] == "openrouter/free"
+    assert "sk-or-v1-test" not in str(st)
+
+
+def test_assistant_retries_once_on_empty_content():
+    calls = {"n": 0}
+
+    class FakeResp:
+        def __init__(self, content):
+            self._content = content
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": self._content}}]}
+
+    def post_first_empty(url, headers=None, json=None, timeout=None):
+        calls["n"] += 1
+        return FakeResp(None if calls["n"] == 1 else "Second try answer.")
+
+    r = answer_question("What does Sharpe mean?", {}, api_key="sk-or-v1-test",
+                        poster=post_first_empty)
+    assert calls["n"] == 2
+    assert r["mode"] == "llm" and r["answer"] == "Second try answer."
+
+    def always_empty(url, headers=None, json=None, timeout=None):
+        calls["n"] += 1
+        return FakeResp(None)
+
+    calls["n"] = 0
+    r2 = answer_question("What does Sharpe mean?", {}, api_key="sk-or-v1-test",
+                         poster=always_empty)
+    assert calls["n"] == 2 and r2["mode"] == "builtin_fallback"
+    assert r2["error"] == "ValueError: empty response"
+
+
 def test_validate_daily_window_defaults_and_assistant_cli():
     from breezy_bot.cli import build_parser, validate_window_defaults
 
