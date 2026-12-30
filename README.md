@@ -191,8 +191,7 @@ Run more symbols (repeat for each market):
 .venv/bin/breezy fetch-data --venue okx --symbol ETH/USDT --interval 1d --bars 2500
 .venv/bin/breezy backtest --strategy regime_trend --csv data/market/okx_ETHUSDT_1d.csv \
   --symbol ETH/USDT --interval 1d
-.venv/bin/breezy validate --strategy regime_trend --csv data/market/okx_ETHUSDT_1d.csv \
-  --symbol ETH/USDT --interval 1d
+.venv/bin/breezy validate --strategy regime_trend --source live --bars 2400
 ```
 
 All ten tested markets get `REJECT`; the table is in
@@ -333,6 +332,58 @@ export BREEZY_DATABASE_URL="postgresql://postgres.<project-ref>:<password>@aws-1
   database.
 - The audit trail and kill-switch files stay in `<data dir>`.
 
+## Publish online
+
+### Option A: Vercel (FastAPI backend)
+
+The repository is ready for Vercel. `main.py` is the entrypoint and
+`pyproject.toml` points Vercel at `main:app`. Vercel installs the packages in
+`requirements.txt`.
+
+1. In Vercel, open the project from the GitHub repository that contains this
+   code, branch `main`.
+2. Open **Settings → Environment Variables** and add these values for
+   Production (use the **Encrypt** option for secrets):
+
+   | Name | Value |
+   | --- | --- |
+   | `BREEZY_MASTER_KEY` | long random secret (at least 16 characters) |
+   | `BREEZY_API_SECRET` | a second long random secret |
+   | `BREEZY_DATABASE_URL` | Supabase pooler URL (port 6543, `sslmode=require`, URL-encoded password) |
+   | `BREEZY_LLM_API_KEY`, `BREEZY_LLM_BASE_URL`, `BREEZY_LLM_MODEL` | hosted AI settings (OpenRouter: `https://openrouter.ai/api/v1`, `openrouter/free`) |
+   | `BREEZY_SMTP_HOST`, `BREEZY_SMTP_PORT`, `BREEZY_SMTP_USER`, `BREEZY_SMTP_PASSWORD`, `BREEZY_SMTP_FROM` | email reset link (optional) |
+   | `BREEZY_PUBLIC_URL` | your Vercel address, for example `https://your-project.vercel.app` |
+
+3. Open **Settings → Deployment Protection** and turn **Vercel Authentication**
+   off for Production, or the link asks visitors to log in to Vercel.
+4. Push to `main` (or press **Redeploy**). The build log must end with
+   `Build Completed`.
+5. Open your Vercel address, sign in or create an account, and use the
+   dashboard. `GET /health` must show `"storage": "supabase-postgres"`.
+
+Limits on Vercel (serverless):
+
+- The filesystem is read-only except `/tmp`, so `main.py` sets
+  `BREEZY_DATA_DIR=/tmp/breezy-data`. Accounts, broker connections and risk
+  limits are durable only when `BREEZY_DATABASE_URL` is set.
+- The audit trail and kill-switch files are written to `/tmp`. They are not
+  shared between function instances and are lost when an instance stops.
+- Function instances sleep when idle. The first request after a pause is slower.
+- Do not set `BREEZY_ENABLE_DOCS=1` in production.
+
+### Option B: a long-running server (Render, Railway, Fly.io, a VPS, Docker)
+
+Use these when you need durable audit logs and kill-switch files. Start the
+server with:
+
+```bash
+.venv/bin/breezy serve --host 0.0.0.0 --port 8000
+```
+
+or use the included `Dockerfile` and `docker-compose.yml`. Set the same
+environment variables as above and keep `BREEZY_DATA_DIR` on a persistent disk.
+The repository also includes `.env.example` with every setting.
+
 ## Project layout
 
 ```
@@ -375,6 +426,7 @@ docs/                         Architecture, research, security, validation, runb
 | Report CSV | Implemented in the dashboard and the CLI (`--report-csv`); tested |
 | AI assistant | Built-in explanations and optional hosted model; tested. The live server uses OpenRouter (`sk-or-` key, model `openrouter/free`) and returns `mode: llm` in the dashboard. Free models can be briefly busy; the assistant retries once, then falls back to built-in answers and shows the error. BytePlus ModelArk and any OpenAI-compatible endpoint work with the same settings |
 | Testnet order-cycle check | Public and sandbox checks pass on OKX. The authenticated order cycle still needs OKX demo keys; add them in the dashboard or follow [docs/TESTNET.md](docs/TESTNET.md). The dashboard also runs the check and shows each result |
+| Public hosting | Vercel FastAPI entrypoint (`main.py`, `[tool.vercel] entrypoint = "main:app"`) and `requirements.txt` added and tested. Account, connection and risk data is durable on Vercel only with `BREEZY_DATABASE_URL`; audit/kill-switch files stay in `/tmp` on serverless. A long-running server or Docker keeps them durable |
 | Multi-tenant billing, institutional HFT stack | Not built. See [docs/ROADMAP.md](docs/ROADMAP.md) |
 | Legal/regulatory | Not settled. A licence review is a gate before any paying user. See [docs/RESEARCH.md](docs/RESEARCH.md) |
 
