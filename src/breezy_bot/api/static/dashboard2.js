@@ -249,7 +249,7 @@
   });
 
   // ---------- AI assistant ----------
-  const providerNames = { byteplus: "BytePlus ModelArk", "openai-compatible": "OpenAI-compatible", builtin: "built-in" };
+  const providerNames = { openrouter: "OpenRouter", byteplus: "BytePlus ModelArk", "openai-compatible": "OpenAI-compatible", builtin: "built-in" };
   async function loadAiStatus() {
     const s = await api("/api/v1/assistant/status");
     const configured = !!s.configured;
