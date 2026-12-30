@@ -69,7 +69,7 @@ account (name, email, password). The dashboard lets you:
 - choose 1-hour, 4-hour or daily bars, up to 5000 bars (2500 daily bars is about 6.8 years);
 - download the result as a CSV report (summary, trades, equity curve);
 - **run paper trading** on the same order path as the live engine and see fills, equity, risk rejections and reconciliation;
-- **test all 10 markets** (BTC, ETH, SOL, XRP, DOGE, ADA, AVX, LINK, LTC, DOT) with a full backtest and promotion gate;
+- **test all 10 markets** (BTC, ETH, SOL, XRP, DOGE, ADA, AVAX, LINK, LTC, DOT) with a full backtest and promotion gate;
 - **add OKX demo (testnet) keys** and press **Verify on demo** to check the order cycle from the browser;
 - ask the AI assistant to explain the numbers or the last result; **Test hosted AI** shows whether the hosted model is active;
 - check the risk limits and turn the kill switch on or off;
@@ -247,9 +247,21 @@ BREEZY_LLM_BASE_URL=https://api.openai.com/v1   # any OpenAI-compatible endpoint
 BREEZY_LLM_MODEL=gpt-4o-mini
 ```
 
-BytePlus ModelArk also works. When `BREEZY_LLM_BASE_URL` is empty, a key that
-starts with `ark-` uses `https://ark.ap-southeast.bytepluses.com/api/v3`
-automatically:
+OpenRouter works with the same settings. When `BREEZY_LLM_BASE_URL` is empty,
+a key that starts with `sk-or-` uses `https://openrouter.ai/api/v1`
+automatically, with `openrouter/free` as the default model (free models need
+no credit):
+
+```
+BREEZY_LLM_API_KEY=sk-or-v1-...
+BREEZY_LLM_BASE_URL=https://openrouter.ai/api/v1
+BREEZY_LLM_MODEL=openrouter/free
+```
+
+A free model can be busy or rate-limited for a moment; the assistant then
+falls back to its built-in answers and shows the provider error. BytePlus
+ModelArk also works. When `BREEZY_LLM_BASE_URL` is empty, a key that starts
+with `ark-` uses `https://ark.ap-southeast.bytepluses.com/api/v3`: 
 
 ```
 BREEZY_LLM_API_KEY=ark-...
@@ -269,8 +281,9 @@ Test the connection from the terminal:
 the provider call failed and the built-in answer was used (the command prints
 the provider error). Restart `breezy serve` after you change `.env.local`.
 The dashboard shows the same state in its **Hosted AI** card (provider, model,
-endpoint) and has a **Test hosted AI** button. The BytePlus account still has
-to activate a model in the ModelArk console before `mode: llm` is possible.
+endpoint) and has a **Test hosted AI** button. With OpenRouter, `mode: llm`
+works out of the box on the free model pool. The provider is picked from the key
+prefix and endpoint; no strategy code changes when you switch provider.
 
 `BREEZY_LLM_API_KEY` always stays on the server and is never sent to the
 browser. Only the question and a small summary of the last backtest result are
@@ -360,7 +373,7 @@ docs/                         Architecture, research, security, validation, runb
 | Live exchange trading | **Not enabled.** Public and sandbox adapter checks pass on OKX. You can now add OKX demo keys in the dashboard (**Broker & AI**) and press **Verify on demo**. The order cycle is still not verified because no demo keys have been supplied. Live trading stays off |
 | Strategies | Deterministic research baselines. `regime_trend` beats `vol_trend` on 6.8 years of daily OKX data and reaches 8 of 9 gate checks on BTC/USDT (DSR still fails). All 10 tested daily markets get `REJECT`; see [docs/RESULTS.md](docs/RESULTS.md). This is expected and correct |
 | Report CSV | Implemented in the dashboard and the CLI (`--report-csv`); tested |
-| AI assistant | Built-in explanations and optional hosted model; tested. BytePlus key is valid in `.env.local` and shown as configured in the dashboard, but every model returns `ModelNotOpen`: the BytePlus account still needs an activated model before `mode: llm` works. The assistant falls back to built-in answers and shows the error |
+| AI assistant | Built-in explanations and optional hosted model; tested. The live server uses OpenRouter (`sk-or-` key, model `openrouter/free`) and returns `mode: llm` in the dashboard. Free models can be briefly busy; the assistant retries once, then falls back to built-in answers and shows the error. BytePlus ModelArk and any OpenAI-compatible endpoint work with the same settings |
 | Testnet order-cycle check | Public and sandbox checks pass on OKX. The authenticated order cycle still needs OKX demo keys; add them in the dashboard or follow [docs/TESTNET.md](docs/TESTNET.md). The dashboard also runs the check and shows each result |
 | Multi-tenant billing, institutional HFT stack | Not built. See [docs/ROADMAP.md](docs/ROADMAP.md) |
 | Legal/regulatory | Not settled. A licence review is a gate before any paying user. See [docs/RESEARCH.md](docs/RESEARCH.md) |
