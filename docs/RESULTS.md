@@ -343,21 +343,25 @@ check passes and a strategy passes the promotion gate.
 
 ## 6. Hosted AI assistant check
 
-The BytePlus ModelArk key was connected on the server side only, in
-`.env.local` (not committed). The base URL is
-`https://ark.ap-southeast.bytepluses.com/api/v3`. The key is valid: the ModelArk
-API accepted it and listed 42 models.
+The hosted model now uses **OpenRouter** on the server side only, in
+`.env.local` (not committed). The base URL is `https://openrouter.ai/api/v1`.
+The assistant code picks the provider from the key prefix and endpoint, so
+OpenRouter, BytePlus ModelArk and any OpenAI-compatible endpoint share one
+client; no strategy code changes when you switch provider.
 
-The account has **no activated model yet**. Every chat model tried returned
-`ModelNotOpen`: the model service must first be switched on in the ModelArk
-console. Until then the dashboard assistant uses its built-in answers and
-reports the provider error. It does not fail the request.
+With `BREEZY_LLM_MODEL=openrouter/free` the key (free tier, no credit) answers
+through the free model pool. Checked on the live server: `/api/v1/assistant`
+returned `mode: llm` with an answer about the sample backtest result. A free
+model can be briefly rate-limited or return empty content; the assistant then
+retries once and falls back to its built-in answers with the provider error.
 
-To finish the connection:
+The earlier BytePlus ModelArk key was valid but the account had no activated
+model (`ModelNotOpen`), so it needed payment. OpenRouter replaced it.
 
-1. Open the ModelArk console and activate one chat model, for example
-   `deepseek-v4-1-flash-261214` (or pick another and change
-   `BREEZY_LLM_MODEL` in `.env.local`).
+To switch models:
+
+1. Change `BREEZY_LLM_MODEL` in `.env.local` (for example a different
+   `:free` model from the OpenRouter model list).
 2. Restart `breezy serve` so it reads `.env.local` again.
 3. Test from the terminal:
 
@@ -371,12 +375,11 @@ the provider error. The assistant only explains; it never trades and never
 gives investment advice. Only the question and a small safe summary of the
 last backtest go to the model. The key never goes to the browser.
 
-The dashboard now has a **Hosted AI** card and a **Test hosted AI** button. On
-the live server they show `BytePlus ModelArk · deepseek-v4-1-flash-261214` as
-configured, and the test returns `builtin_fallback` with the `ModelNotOpen`
-message above. This was checked in a browser. Hosted AI cannot be switched on
-from inside the dashboard: the model must be activated in the BytePlus ModelArk
-console first. All tested chat models on that account returned `ModelNotOpen`.
+The dashboard has a **Hosted AI** card and a **Test hosted AI** button. On the
+live server they show `OpenRouter · openrouter/free` as configured, and the
+test returns `mode: llm` when a free model answers. If the free pool is busy
+the test shows `builtin_fallback` with the provider error and the assistant
+still gives a built-in answer. This was checked in a browser.
 
 ## 7. Dashboard: accounts, paper trading and the 10-market test
 
